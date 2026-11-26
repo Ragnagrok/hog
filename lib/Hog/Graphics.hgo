@@ -1,23 +1,45 @@
 -- Drawing, as love.graphics: actions that draw on the window when they run
--- inside the draw callback, in the colour set last. Coordinates are pixels
--- from the top left corner; colours are red, green, blue and alpha from 0
--- to 1. Meant to be imported qualified: import qualified Hog.Graphics as
--- Graphics.
-module Hog.Graphics (DrawMode (..), setColor, setBackgroundColor, rectangle, circle, line, print) where
+-- inside the draw callback, in the colour, font and transform set last.
+-- Coordinates are pixels from the top left corner; colours are red, green,
+-- blue and alpha from 0 to 1. Meant to be imported qualified: import
+-- qualified Hog.Graphics as Graphics.
+module Hog.Graphics
+  ( DrawMode (..), Align (..), Image, Font, Placement (..)
+  , setColor, setBackgroundColor
+  , rectangle, circle, line, polygon
+  , newImage, newQuad, imageWidth, imageHeight, draw, at, drawAt
+  , newFont, defaultFont, setFont, textWidth, textHeight, print, printf
+  , push, pop, translate, scale, origin
+  ) where
 
 import Prelude hiding (print)
 
 -- A shape filled, or only its outline.
 data DrawMode = Fill | Line
 
+-- Where printf puts a line within its width.
+data Align = AlignLeft | AlignCenter | AlignRight
+
+foreign import go type "*hog_Image" Image
+
+foreign import go type "*hog_Font" Font
+
+-- Colours ------------------------------------------------------------------------------
+
+-- The colour shapes, text and lines are drawn in, and images are tinted
+-- by: white, at first.
 foreign import go "hog_setColor" setColor :: Double -> Double -> Double -> Double -> IO ()
 
--- The colour the window is cleared to before each frame.
+-- The colour the window is cleared to before each frame: black, at first.
 foreign import go "hog_setBackgroundColor" setBackgroundColor :: Double -> Double -> Double -> Double -> IO ()
+
+-- Shapes -------------------------------------------------------------------------------
 
 foreign import go "hog_rectangle" hogRectangle :: Bool -> Double -> Double -> Double -> Double -> IO ()
 
 foreign import go "hog_circle" hogCircle :: Bool -> Double -> Double -> Double -> IO ()
+
+foreign import go "hog_polygon" hogPolygon :: Bool -> [Double] -> IO ()
 
 -- At x, y, of a width and a height.
 rectangle :: DrawMode -> Double -> Double -> Double -> Double -> IO ()
@@ -30,9 +52,88 @@ circle mode x y r = hogCircle (filled mode) x y r
 -- From x1, y1 to x2, y2.
 foreign import go "hog_line" line :: Double -> Double -> Double -> Double -> IO ()
 
--- Text at x, y, in Ebitengine's small debug font, always white for now.
-foreign import go "hog_print" print :: String -> Double -> Double -> IO ()
+-- Through the points x1, y1, x2, y2, ..., and back to the first.
+polygon :: DrawMode -> [Double] -> IO ()
+polygon mode coords = hogPolygon (filled mode) coords
 
 filled :: DrawMode -> Bool
 filled Fill = True
 filled Line = False
+
+-- Images -------------------------------------------------------------------------------
+
+-- A PNG or JPEG file, read from the game's directory: newImage "ship.png".
+foreign import go "hog_newImage" newImage :: String -> IO Image
+
+-- The part of an image at x, y of a width and a height, drawn as an image
+-- is: one frame of a sheet of them.
+foreign import go "hog_newQuad" newQuad :: Image -> Int -> Int -> Int -> Int -> Image
+
+foreign import go "hog_imageWidth" imageWidth :: Image -> Int
+
+foreign import go "hog_imageHeight" imageHeight :: Image -> Int
+
+-- Where an image goes, as love.graphics.draw's arguments: at x, y, turned
+-- by r radians and scaled by sx, sy around the point ox, oy of the image.
+data Placement = Placement {x, y, r, sx, sy, ox, oy :: Double}
+
+-- At x, y, as it is: at 10 20 {r = 0.5, ox = 16, oy = 16} turns it around
+-- its middle.
+at :: Double -> Double -> Placement
+at x y = Placement {x, y, r = 0, sx = 1, sy = 1, ox = 0, oy = 0}
+
+foreign import go "hog_draw" hogDraw :: Image -> Double -> Double -> Double -> Double -> Double -> Double -> Double -> IO ()
+
+draw :: Image -> Placement -> IO ()
+draw img p = hogDraw img p.x p.y p.r p.sx p.sy p.ox p.oy
+
+-- At x, y, as it is.
+drawAt :: Image -> Double -> Double -> IO ()
+drawAt img x y = draw img (at x y)
+
+-- Text ---------------------------------------------------------------------------------
+
+-- A TrueType or OpenType font file, at a size in pixels.
+foreign import go "hog_newFont" newFont :: String -> Double -> IO Font
+
+-- Go's own font, Go Regular, at a size; text is in it at 14 until setFont.
+foreign import go "hog_defaultFont" defaultFont :: Double -> IO Font
+
+foreign import go "hog_setFont" setFont :: Font -> IO ()
+
+-- How wide a line of text is in a font.
+foreign import go "hog_textWidth" textWidth :: Font -> String -> Double
+
+-- How far apart its lines are.
+foreign import go "hog_textHeight" textHeight :: Font -> Double
+
+-- Text with its top left corner at x, y.
+foreign import go "hog_print" print :: String -> Double -> Double -> IO ()
+
+foreign import go "hog_printf" hogPrintf :: String -> Double -> Double -> Double -> Int -> IO ()
+
+-- Text placed within a width that starts at x: printf "Game over" 0 280
+-- 800 AlignCenter centres it on an 800 pixel wide window.
+printf :: String -> Double -> Double -> Double -> Align -> IO ()
+printf s x y width align = hogPrintf s x y width (case align of
+  AlignLeft -> 0
+  AlignCenter -> 1
+  AlignRight -> 2)
+
+-- Transforms ---------------------------------------------------------------------------
+
+-- What follows is moved by dx, dy (scaled by what was scaled before), until
+-- pop or the end of the frame: a camera. There is no rotation of the whole
+-- yet.
+foreign import go "hog_translate" translate :: Double -> Double -> IO ()
+
+-- What follows is scaled by sx, sy.
+foreign import go "hog_scaleBy" scale :: Double -> Double -> IO ()
+
+-- Keeps the transform, to be back to it at pop.
+foreign import go "hog_push" push :: IO ()
+
+foreign import go "hog_pop" pop :: IO ()
+
+-- No transform at all.
+foreign import go "hog_origin" origin :: IO ()

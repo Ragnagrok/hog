@@ -1,0 +1,15 @@
+-- The mouse, as love.mouse. Buttons are LÖVE's numbers: 1 left, 2 right, 3
+-- middle. The callbacks mousepressed and mousereleased say when one goes
+-- down or up.
+module Hog.Mouse (getPosition, getX, getY, isDown) where
+
+foreign import go "hog_mouseX" getX :: IO Double
+
+foreign import go "hog_mouseY" getY :: IO Double
+
+-- Where the pointer is, in the window's pixels.
+getPosition :: IO (Double, Double)
+getPosition = (,) <$> getX <*> getY
+
+-- Whether the button is held now.
+foreign import go "hog_mouseIsDown" isDown :: Int -> IO Bool

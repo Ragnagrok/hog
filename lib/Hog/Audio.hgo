@@ -1,0 +1,20 @@
+-- Sound, as love.audio: a source is a sound read whole from a WAV, Ogg
+-- Vorbis or MP3 file in the game's directory, played with play.
+module Hog.Audio (Source, newSource, play, stop, isPlaying, setVolume, setLooping) where
+
+foreign import go type "*hog_Source" Source
+
+foreign import go "hog_newSource" newSource :: String -> IO Source
+
+-- From the start, stopping it first if it is still playing.
+foreign import go "hog_play" play :: Source -> IO ()
+
+foreign import go "hog_stop" stop :: Source -> IO ()
+
+foreign import go "hog_isPlaying" isPlaying :: Source -> IO Bool
+
+-- From 0, silent, to 1, as the file is.
+foreign import go "hog_setVolume" setVolume :: Source -> Double -> IO ()
+
+-- Whether play plays it over and over.
+foreign import go "hog_setLooping" setLooping :: Source -> Bool -> IO ()

@@ -26,7 +26,8 @@ cp -R "$here/lib/." "$build/src/"
 cp "$here"/glue/*.go "$here/glue/go.mod" "$here/glue/go.sum" "$build/go/"
 (cd "$build/go" && go build -o ../game .)
 case $cmd in
-  run) exec "$build/game" "$@" ;;
+  # from the game's directory, where its images and sounds are
+  run) cd "$game" && exec "$build/game" "$@" ;;
   build)
     out=$game/$(basename "$game")
     [ $# -ge 2 ] && [ "$1" = "-o" ] && out=$2
