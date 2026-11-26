@@ -4,10 +4,10 @@
 #   hog run GAME [ARGS...]      build GAME and run it
 #   hog build GAME [-o FILE]    build GAME into FILE (GAME/GAME-name by default)
 #
-# GAME is a directory with Main.hgo and the modules it imports. It is built
-# in GAME/.hog: the game's modules and Hög's (lib/) side by side, compiled
-# by hago into main.go, which Go builds with Hög's glue (glue/) and
-# Ebitengine. HAGO is the Hago compiler, hago on the PATH by default.
+# GAME is a directory with Main.hgo and the modules it imports. hago compiles
+# them, finding Hög's modules in lib/ (-i), into GAME/.hog/go/main.go, which
+# Go builds there with Hög's glue (glue/) and Ebitengine into GAME/.hog/game.
+# HAGO is the Hago compiler, hago on the PATH by default.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 HAGO=${HAGO:-hago}
@@ -19,10 +19,8 @@ shift 2
 [ -f "$game/Main.hgo" ] || { echo "hog: $game has no Main.hgo" >&2; exit 1; }
 build=$game/.hog
 rm -rf "$build/src" "$build/go"
-mkdir -p "$build/src" "$build/go"
-(cd "$game" && tar cf - --exclude=./.hog .) | (cd "$build/src" && tar xf -)
-cp -R "$here/lib/." "$build/src/"
-"$HAGO" build "$build/src/Main.hgo" -o "$build/go/main.go" >/dev/null
+mkdir -p "$build/go"
+"$HAGO" build -i "$here/lib" "$game/Main.hgo" -o "$build/go/main.go" >/dev/null
 cp "$here"/glue/*.go "$here/glue/go.mod" "$here/glue/go.sum" "$build/go/"
 (cd "$build/go" && go build -o ../game .)
 case $cmd in

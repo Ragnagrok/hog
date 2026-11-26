@@ -35,9 +35,9 @@ HAGO=path/to/hago ./hog run examples/pong     # build and run
 HAGO=path/to/hago ./hog build examples/pong   # build examples/pong/pong
 ```
 
-A game is a directory with `Main.hgo` and the modules it imports. `hog` copies them and Hög's
-modules (`lib/`) into `GAME/.hog`, compiles them with `hago` into `main.go`, and builds that
-with Hög's glue (`glue/`) and Ebitengine. The first build downloads Ebitengine through Go's
+A game is a directory with `Main.hgo` and the modules it imports. `hog` compiles them with
+`hago`, which finds Hög's modules in `lib/` through `-i`, into `GAME/.hog/go/main.go`, and builds
+that with Hög's glue (`glue/`) and Ebitengine. The first build downloads Ebitengine through Go's
 module proxy. On Linux, Ebitengine needs the X11 and OpenGL development libraries.
 
 ## What there is
@@ -98,5 +98,7 @@ cd examples/targets && HAGO_RANDOM_SEED=7 HOG_PRESS=90:click@364x392 HOG_SCREENS
   concurrent runtime, since Go may call it from any goroutine; Ebitengine calls the callbacks one
   at a time, so `Hog.run` is declared `foreign import go sequential`, and a game keeps the runtime
   for one goroutine, whose thunks take no lock (the race detector finds nothing in the examples).
-- **Modules are found next to the main file or in Hago's library,** so `hog` copies Hög's next to
-  the game's; and a Go module the program uses (Ebitengine) needs a `go.mod`, which `hog` brings.
+- **A search path for modules:** `hago -i lib` finds Hög's, next to the game's. A Go module the
+  program uses (Ebitengine) needs a `go.mod`: `hago run` would use one above the program, but
+  Hög's glue is Go of package `main`, which has to sit next to `main.go`, so `hog` builds it
+  itself, with `glue/`'s `go.mod`.
