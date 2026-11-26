@@ -26,6 +26,9 @@ type hog_game struct {
 	keyreleased   func(string)
 	mousepressed  func(float64, float64, int)
 	mousereleased func(float64, float64, int)
+	wheelmoved    func(float64, float64)
+	padpressed    func(int, string)
+	padreleased   func(int, string)
 	keys          []ebiten.Key
 	frame         int
 }
@@ -35,6 +38,7 @@ type hog_game struct {
 var (
 	hog_quitting bool
 	hog_start    = time.Now()
+	hog_frame    int
 )
 
 func (g *hog_game) Update() error {
@@ -42,6 +46,7 @@ func (g *hog_game) Update() error {
 		return ebiten.Termination
 	}
 	g.frame++
+	hog_frame = g.frame
 	g.keys = inpututil.AppendJustPressedKeys(g.keys[:0])
 	for _, k := range g.keys {
 		g.keypressed(hog_keyName(k))
@@ -63,6 +68,17 @@ func (g *hog_game) Update() error {
 	}
 	for _, b := range released {
 		g.mousereleased(hog_mouseX(), hog_mouseY(), b)
+	}
+	if wx, wy := ebiten.Wheel(); wx != 0 || wy != 0 {
+		g.wheelmoved(wx, wy)
+	}
+	hog_updatePads()
+	padsDown, padsUp := hog_padChanges()
+	for _, e := range padsDown {
+		g.padpressed(e.pad, e.button)
+	}
+	for _, e := range padsUp {
+		g.padreleased(e.pad, e.button)
 	}
 	g.keys = inpututil.AppendJustReleasedKeys(g.keys[:0])
 	for _, k := range g.keys {
@@ -89,11 +105,13 @@ func (g *hog_game) Draw(screen *ebiten.Image) {
 func (g *hog_game) Layout(int, int) (int, int) { return g.width, g.height }
 
 // love.run: load, then the window until the game quits or it is closed.
-func hog_run(title string, width, height int, load func(), update func(float64), draw func(), keypressed func(string), keyreleased func(string), mousepressed func(float64, float64, int), mousereleased func(float64, float64, int)) {
+func hog_run(title, identity string, width, height int, load func(), update func(float64), draw func(), keypressed func(string), keyreleased func(string), mousepressed func(float64, float64, int), mousereleased func(float64, float64, int), wheelmoved func(float64, float64), padpressed func(int, string), padreleased func(int, string)) {
+	hog_identity = identity
 	load()
 	ebiten.SetWindowTitle(title)
 	ebiten.SetWindowSize(width, height)
-	g := &hog_game{width: width, height: height, update: update, draw: draw, keypressed: keypressed, keyreleased: keyreleased, mousepressed: mousepressed, mousereleased: mousereleased}
+	g := &hog_game{width: width, height: height, update: update, draw: draw, keypressed: keypressed, keyreleased: keyreleased,
+		mousepressed: mousepressed, mousereleased: mousereleased, wheelmoved: wheelmoved, padpressed: padpressed, padreleased: padreleased}
 	if err := ebiten.RunGame(g); err != nil {
 		panic(err.Error())
 	}
@@ -104,6 +122,11 @@ func hog_quit() { hog_quitting = true }
 // Hog.Keyboard -------------------------------------------------------------------------
 
 func hog_isDown(name string) bool {
+	for _, h := range hog_holds {
+		if h.key == name && hog_frame >= h.from && hog_frame <= h.to {
+			return true
+		}
+	}
 	k, ok := hog_keys[name]
 	return ok && ebiten.IsKeyPressed(k)
 }
@@ -117,7 +140,8 @@ func hog_getDelta() float64 { return 1 / float64(ebiten.TPS()) }
 // For tests: HOG_SCREENSHOT=N:FILE saves what is drawn at update N as a
 // PNG and quits; HOG_PRESS=N:KEY,M:KEY gives keypressed those keys at
 // those updates, as if they had been pressed; N:click@XxY clicks the left
-// button at X, Y.
+// button at X, Y; HOG_HOLD=N-M:KEY holds the key from update N to M, for
+// Hog.Keyboard.isDown.
 var hog_shotFrame, hog_shotFile = func() (int, string) {
 	n, file, ok := strings.Cut(os.Getenv("HOG_SCREENSHOT"), ":")
 	if !ok {
@@ -151,3 +175,23 @@ func hog_saveShot(screen *ebiten.Image) {
 		panic(err.Error())
 	}
 }
+
+type hog_hold struct {
+	from, to int
+	key      string
+}
+
+var hog_holds = func() []hog_hold {
+	var hs []hog_hold
+	for _, p := range strings.Split(os.Getenv("HOG_HOLD"), ",") {
+		span, key, ok := strings.Cut(p, ":")
+		if !ok {
+			continue
+		}
+		a, b, _ := strings.Cut(span, "-")
+		from, _ := strconv.Atoi(a)
+		to, _ := strconv.Atoi(b)
+		hs = append(hs, hog_hold{from, to, key})
+	}
+	return hs
+}()

@@ -9,7 +9,7 @@ module Hog.Graphics
   , rectangle, circle, line, polygon
   , newImage, newQuad, imageWidth, imageHeight, draw, at, drawAt
   , newFont, defaultFont, setFont, textWidth, textHeight, print, printf
-  , push, pop, translate, scale, origin
+  , push, pop, translate, scale, rotate, origin
   ) where
 
 import Prelude hiding (print)
@@ -112,8 +112,9 @@ foreign import go "hog_print" print :: String -> Double -> Double -> IO ()
 
 foreign import go "hog_printf" hogPrintf :: String -> Double -> Double -> Double -> Int -> IO ()
 
--- Text placed within a width that starts at x: printf "Game over" 0 280
--- 800 AlignCenter centres it on an 800 pixel wide window.
+-- Text placed within a width that starts at x, its lines broken between
+-- words so that none is wider: printf "Game over" 0 280 800 AlignCenter
+-- centres it on an 800 pixel wide window. A "\n" breaks a line too.
 printf :: String -> Double -> Double -> Double -> Align -> IO ()
 printf s x y width align = hogPrintf s x y width (case align of
   AlignLeft -> 0
@@ -122,13 +123,16 @@ printf s x y width align = hogPrintf s x y width (case align of
 
 -- Transforms ---------------------------------------------------------------------------
 
--- What follows is moved by dx, dy (scaled by what was scaled before), until
--- pop or the end of the frame: a camera. There is no rotation of the whole
--- yet.
+-- What follows is moved by dx, dy, in the coordinates set before (scaled
+-- and turned by what was), until pop or the end of the frame: a camera.
 foreign import go "hog_translate" translate :: Double -> Double -> IO ()
 
 -- What follows is scaled by sx, sy.
 foreign import go "hog_scaleBy" scale :: Double -> Double -> IO ()
+
+-- What follows is turned by r radians, clockwise, around the origin of the
+-- coordinates set before: translate to a point first to turn around it.
+foreign import go "hog_rotate" rotate :: Double -> IO ()
 
 -- Keeps the transform, to be back to it at pop.
 foreign import go "hog_push" push :: IO ()

@@ -5,13 +5,15 @@
 --
 -- It shows what Hög has besides shapes: an image with two frames
 -- (target.png, a target and its burst, drawn scaled and faded), fonts and
--- coloured text, a sound (pop.wav), and the mouse. The two files are made
--- by tools/targets-assets.go.
+-- coloured text, a sound (pop.wav), the mouse, and a file kept between
+-- runs (the best score, with Hog.Filesystem). The two files are made by
+-- tools/targets-assets.go.
 import qualified Hog
 import Hog (Callbacks (..), Config (..))
 import qualified Hog.Graphics as Graphics
 import Hog.Graphics (Align (..), DrawMode (..), Placement (..))
 import qualified Hog.Audio as Audio
+import qualified Hog.Filesystem as Filesystem
 import qualified Hog.Mouse as Mouse
 import Data.IORef
 import System.Random
@@ -27,6 +29,7 @@ data Game = Game
   , clock :: Double      -- seconds left in the round
   , nextIn :: Double     -- seconds until the next target
   , gen :: StdGen
+  , best :: Int          -- the best score of every round played here
   }
 
 screenW, screenH, roundLength, maxRadius, burstTime :: Double
@@ -36,8 +39,8 @@ roundLength = 30
 maxRadius = 24
 burstTime = 0.3
 
-newGame :: StdGen -> Game
-newGame g = Game {targets = [], bursts = [], score = 0, clock = roundLength, nextIn = 0.5, gen = g}
+newGame :: Int -> StdGen -> Game
+newGame best g = Game {targets = [], bursts = [], score = 0, clock = roundLength, nextIn = 0.5, gen = g, best}
 
 over :: Game -> Bool
 over g = g.clock <= 0
@@ -66,7 +69,8 @@ step dt g
       let moved = [t {tx = t.tx + t.vx * dt, ty = t.ty + t.vy * dt, age = t.age + dt} | t <- g.targets, t.age + dt < t.life]
           faded = [b {left = b.left - dt} | b <- g.bursts, b.left > dt]
           g' = g {targets = moved, bursts = faded, clock = max 0 (g.clock - dt), nextIn = g.nextIn - dt}
-       in if g'.nextIn <= 0 then spawn g' else g'
+          g'' = if over g' then g' {best = max g'.best g'.score} else g'
+       in if g''.nextIn <= 0 && not (over g'') then spawn g'' else g''
 
 -- A click at x, y: the newest target under it pops, for more points the
 -- smaller it was. Whether one did.
@@ -98,17 +102,26 @@ draw a g = do
     Graphics.setColor 1 1 1 1
     Graphics.printf ("Score " ++ show g.score) 0 240 screenW AlignCenter
     Graphics.setFont a.small
-    Graphics.printf "click to play again, escape to quit" 0 300 screenW AlignCenter)
+    Graphics.printf ("best " ++ show g.best) 0 292 screenW AlignCenter
+    Graphics.printf "click to play again, escape to quit" 0 320 screenW AlignCenter)
   Graphics.setFont a.small
   (mx, my) <- Mouse.getPosition
   Graphics.setColor 1 1 1 0.8
   Graphics.line (mx - 10) my (mx + 10) my
   Graphics.line mx (my - 10) mx (my + 10)
 
+-- The best score kept from earlier runs, if there is one.
+loadBest :: IO Int
+loadBest = do
+  saved <- Filesystem.read "best"
+  pure (case saved of
+    Just s -> maybe 0 id (read s)
+    Nothing -> 0)
+
 main :: IO ()
 main = do
   g0 <- newStdGen
-  game <- newIORef (newGame g0)
+  game <- newIORef (newGame 0 g0)
   assets <- newIORef Nothing
   let withAssets f = readIORef assets >>= maybe (pure ()) f
   Hog.run
@@ -120,6 +133,9 @@ main = do
           small <- Graphics.defaultFont 18
           pop <- Audio.newSource "pop.wav"
           Graphics.setBackgroundColor 0.08 0.1 0.18 1
+          -- the game's files are its own once run has started, in load
+          best <- loadBest
+          modifyIORef game (\g -> g {best})
           writeIORef assets (Just Assets
             { target = Graphics.newQuad sheet 0 0 48 48
             , burst = Graphics.newQuad sheet 48 0 48 48
@@ -129,10 +145,15 @@ main = do
       , mousepressed = \x y button -> when (button == 1) (withAssets (\a -> do
           g <- readIORef game
           if over g
-            then newStdGen >>= writeIORef game . newGame
+            then do
+              Filesystem.write "best" (show g.best)
+              newStdGen >>= writeIORef game . newGame g.best
             else do
               let (hit, g') = click x y g
               writeIORef game g'
               when hit (Audio.play a.pop)))
-      , keypressed = \key -> when (key == "escape") Hog.quit
+      , keypressed = \key -> when (key == "escape") (do
+          g <- readIORef game
+          Filesystem.write "best" (show (max g.best g.score))
+          Hog.quit)
       }

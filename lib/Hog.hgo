@@ -11,26 +11,30 @@
 -- The state of a game is kept where the program likes, in IORefs as a Lua
 -- game keeps it in globals. Drawing is done by actions that draw when they
 -- run, inside draw (Hog.Graphics); the keyboard is read with
--- Hog.Keyboard.isDown, the mouse with Hog.Mouse and the time with
--- Hog.Timer, and Hog.Audio plays sounds. Update runs sixty times
+-- Hog.Keyboard.isDown, the mouse with Hog.Mouse, gamepads with
+-- Hog.Joystick and the time with Hog.Timer; Hog.Audio plays sounds and
+-- Hog.Filesystem keeps files between runs. Update runs sixty times
 -- a second, with the seconds since the last as dt, always 1/60: a fixed
 -- step, so a game runs the same on every machine.
 module Hog (Config (..), Callbacks (..), config, callbacks, run, quit) where
 
 -- The window: its title and its size in pixels, which is also the size of
--- what draw draws on.
-data Config = Config {title :: String, width :: Int, height :: Int}
+-- what draw draws on; and the name of the directory the game saves its
+-- files in (Hog.Filesystem), its title if it is "".
+data Config = Config {title :: String, width :: Int, height :: Int, identity :: String}
 
 -- An 800 by 600 window, as LÖVE's.
 config :: Config
-config = Config {title = "Hög", width = 800, height = 600}
+config = Config {title = "Hög", width = 800, height = 600, identity = ""}
 
 -- What the game does: load once before the window opens, update on each
 -- step with the seconds since the last, draw on each frame, keypressed and
 -- keyreleased with the name of the key (LÖVE's: "a", "1", "space",
 -- "return", "escape", "up", "lshift", "f1"), mousepressed and
 -- mousereleased with where the mouse is and the button (1 left, 2 right, 3
--- middle).
+-- middle), wheelmoved with how far the wheel turned across and down, and
+-- gamepadpressed and gamepadreleased with the number of the gamepad and
+-- the button's name (see Hog.Joystick).
 data Callbacks = Callbacks
   { load :: IO ()
   , update :: Double -> IO ()
@@ -39,6 +43,9 @@ data Callbacks = Callbacks
   , keyreleased :: String -> IO ()
   , mousepressed :: Double -> Double -> Int -> IO ()
   , mousereleased :: Double -> Double -> Int -> IO ()
+  , wheelmoved :: Double -> Double -> IO ()
+  , gamepadpressed :: Int -> String -> IO ()
+  , gamepadreleased :: Int -> String -> IO ()
   }
 
 -- Callbacks that do nothing, to update with the ones a game needs.
@@ -52,15 +59,23 @@ callbacks =
     , keyreleased = \_ -> pure ()
     , mousepressed = \_ _ _ -> pure ()
     , mousereleased = \_ _ _ -> pure ()
+    , wheelmoved = \_ _ -> pure ()
+    , gamepadpressed = \_ _ -> pure ()
+    , gamepadreleased = \_ _ -> pure ()
     }
 
-foreign import go "hog_run" hogRun
-  :: String -> Int -> Int -> IO () -> (Double -> IO ()) -> IO () -> (String -> IO ()) -> (String -> IO ())
-  -> (Double -> Double -> Int -> IO ()) -> (Double -> Double -> Int -> IO ()) -> IO ()
+-- Ebitengine calls the callbacks one at a time, never at once, so the
+-- program keeps Hago's runtime for one goroutine.
+foreign import go sequential "hog_run" hogRun
+  :: String -> String -> Int -> Int -> IO () -> (Double -> IO ()) -> IO () -> (String -> IO ()) -> (String -> IO ())
+  -> (Double -> Double -> Int -> IO ()) -> (Double -> Double -> Int -> IO ()) -> (Double -> Double -> IO ())
+  -> (Int -> String -> IO ()) -> (Int -> String -> IO ()) -> IO ()
 
 -- Opens the window and runs the game until it quits or the window is closed.
 run :: Config -> Callbacks -> IO ()
-run c cb = hogRun c.title c.width c.height cb.load cb.update cb.draw cb.keypressed cb.keyreleased cb.mousepressed cb.mousereleased
+run c cb =
+  hogRun c.title (if c.identity == "" then c.title else c.identity) c.width c.height cb.load cb.update cb.draw
+    cb.keypressed cb.keyreleased cb.mousepressed cb.mousereleased cb.wheelmoved cb.gamepadpressed cb.gamepadreleased
 
 -- Closes the window after this step.
 foreign import go "hog_quit" quit :: IO ()

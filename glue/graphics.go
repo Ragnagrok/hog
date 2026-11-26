@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"math"
 	"os"
+	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -18,26 +19,33 @@ import (
 )
 
 // The screen while draw runs, and what it draws with: the colour, the
-// font, and the transform (a translation and a scale, kept on a stack by
-// push and pop).
+// font, and the transform, a matrix kept on a stack by push and pop.
 var (
 	hog_screen     *ebiten.Image
 	hog_color      = color.RGBA{255, 255, 255, 255}
 	hog_background = color.RGBA{0, 0, 0, 255}
 	hog_font       *hog_Font
-	hog_t          = hog_transform{sx: 1, sy: 1}
-	hog_stack      []hog_transform
+	hog_t          ebiten.GeoM
+	hog_stack      []ebiten.GeoM
 )
 
-type hog_transform struct{ tx, ty, sx, sy float64 }
-
-func (t hog_transform) at(x, y float64) (float32, float32) {
-	return float32(x*t.sx + t.tx), float32(y*t.sy + t.ty)
+func hog_at(x, y float64) (float32, float32) {
+	px, py := hog_t.Apply(x, y)
+	return float32(px), float32(py)
 }
+
+// How much the transform scales lengths (for a circle's radius and a
+// line's width), and whether it turns or skews (a rectangle is then a
+// polygon).
+func hog_lengthScale() float64 {
+	return math.Sqrt(math.Abs(hog_t.Element(0, 0)*hog_t.Element(1, 1) - hog_t.Element(0, 1)*hog_t.Element(1, 0)))
+}
+
+func hog_turned() bool { return hog_t.Element(0, 1) != 0 || hog_t.Element(1, 0) != 0 }
 
 func hog_beginFrame(screen *ebiten.Image) {
 	hog_screen = screen
-	hog_t = hog_transform{sx: 1, sy: 1}
+	hog_t.Reset()
 	hog_stack = hog_stack[:0]
 	screen.Fill(hog_background)
 }
@@ -58,12 +66,16 @@ func hog_rectangle(fill bool, x, y, w, h float64) {
 	if hog_screen == nil {
 		return
 	}
-	x0, y0 := hog_t.at(x, y)
-	sw, sh := float32(w*hog_t.sx), float32(h*hog_t.sy)
+	if hog_turned() {
+		hog_path(fill, []float64{x, y, x + w, y, x + w, y + h, x, y + h})
+		return
+	}
+	x0, y0 := hog_at(x, y)
+	x1, y1 := hog_at(x+w, y+h)
 	if fill {
-		vector.FillRect(hog_screen, x0, y0, sw, sh, hog_color, true)
+		vector.FillRect(hog_screen, x0, y0, x1-x0, y1-y0, hog_color, true)
 	} else {
-		vector.StrokeRect(hog_screen, x0, y0, sw, sh, 1, hog_color, true)
+		vector.StrokeRect(hog_screen, x0, y0, x1-x0, y1-y0, 1, hog_color, true)
 	}
 }
 
@@ -71,8 +83,8 @@ func hog_circle(fill bool, x, y, r float64) {
 	if hog_screen == nil {
 		return
 	}
-	cx, cy := hog_t.at(x, y)
-	sr := float32(r * hog_t.sx)
+	cx, cy := hog_at(x, y)
+	sr := float32(r * hog_lengthScale())
 	if fill {
 		vector.FillCircle(hog_screen, cx, cy, sr, hog_color, true)
 	} else {
@@ -84,8 +96,8 @@ func hog_line(x1, y1, x2, y2 float64) {
 	if hog_screen == nil {
 		return
 	}
-	ax, ay := hog_t.at(x1, y1)
-	bx, by := hog_t.at(x2, y2)
+	ax, ay := hog_at(x1, y1)
+	bx, by := hog_at(x2, y2)
 	vector.StrokeLine(hog_screen, ax, ay, bx, by, 1, hog_color, true)
 }
 
@@ -94,21 +106,22 @@ func hog_polygon(fill bool, coords List[float64]) {
 	if hog_screen == nil {
 		return
 	}
+	var xs []float64
+	for c := coords; c != nil; c = c.F1.force() {
+		xs = append(xs, c.F0)
+	}
+	hog_path(fill, xs)
+}
+
+func hog_path(fill bool, xs []float64) {
 	var path vector.Path
-	first := true
-	for c := coords; c != nil; {
-		next := c.F1.force()
-		if next == nil {
-			break
-		}
-		px, py := hog_t.at(c.F0, next.F0)
-		if first {
+	for i := 0; i+1 < len(xs); i += 2 {
+		px, py := hog_at(xs[i], xs[i+1])
+		if i == 0 {
 			path.MoveTo(px, py)
-			first = false
 		} else {
 			path.LineTo(px, py)
 		}
-		c = next.F1.force()
 	}
 	path.Close()
 	if fill {
@@ -134,17 +147,32 @@ func hog_pop() {
 	}
 }
 
+// Each applies to what follows in the coordinates set before, as LÖVE's:
+// the new step first, then the transform there was.
+func hog_then(step ebiten.GeoM) {
+	step.Concat(hog_t)
+	hog_t = step
+}
+
 func hog_translate(dx, dy float64) {
-	hog_t.tx += dx * hog_t.sx
-	hog_t.ty += dy * hog_t.sy
+	var g ebiten.GeoM
+	g.Translate(dx, dy)
+	hog_then(g)
 }
 
 func hog_scaleBy(sx, sy float64) {
-	hog_t.sx *= sx
-	hog_t.sy *= sy
+	var g ebiten.GeoM
+	g.Scale(sx, sy)
+	hog_then(g)
 }
 
-func hog_origin() { hog_t = hog_transform{sx: 1, sy: 1} }
+func hog_rotate(r float64) {
+	var g ebiten.GeoM
+	g.Rotate(r)
+	hog_then(g)
+}
+
+func hog_origin() { hog_t.Reset() }
 
 // Images -------------------------------------------------------------------------------
 
@@ -185,8 +213,7 @@ func hog_draw(i *hog_Image, x, y, r, sx, sy, ox, oy float64) {
 	op.GeoM.Scale(sx, sy)
 	op.GeoM.Rotate(r)
 	op.GeoM.Translate(x, y)
-	op.GeoM.Scale(hog_t.sx, hog_t.sy)
-	op.GeoM.Translate(hog_t.tx, hog_t.ty)
+	op.GeoM.Concat(hog_t)
 	op.ColorScale = hog_scale()
 	op.Filter = ebiten.FilterNearest
 	hog_screen.DrawImage(i.img, op)
@@ -236,26 +263,57 @@ func hog_textWidth(f *hog_Font, s string) float64 {
 
 func hog_textHeight(f *hog_Font) float64 { return f.face.Size * 1.25 }
 
-// Text at x, y in the font and colour set; align is 0 left, 1 centred, 2
-// right, within a width that starts at x.
+// Text at x, y in the font and colour set, its lines broken at "\n" and,
+// if width is more than 0, between words so that none is wider; each line
+// put left (align 0), centred (1) or right (2) within the width, as LÖVE's
+// printf.
 func hog_printf(s string, x, y, width float64, align int) {
 	if hog_screen == nil {
 		return
 	}
 	f := hog_currentFont()
-	switch align {
-	case 1:
-		x += (width - hog_textWidth(f, s)) / 2
-	case 2:
-		x += width - hog_textWidth(f, s)
+	for i, line := range hog_wrap(f, s, width) {
+		lx := x
+		switch align {
+		case 1:
+			lx += (width - hog_textWidth(f, line)) / 2
+		case 2:
+			lx += width - hog_textWidth(f, line)
+		}
+		op := &text.DrawOptions{}
+		op.GeoM.Translate(lx, y+float64(i)*hog_textHeight(f))
+		op.GeoM.Concat(hog_t)
+		op.ColorScale = hog_scale()
+		text.Draw(hog_screen, line, f.face, op)
 	}
-	op := &text.DrawOptions{}
-	op.LineSpacing = hog_textHeight(f)
-	op.GeoM.Translate(x, y)
-	op.GeoM.Scale(hog_t.sx, hog_t.sy)
-	op.GeoM.Translate(hog_t.tx, hog_t.ty)
-	op.ColorScale = hog_scale()
-	text.Draw(hog_screen, s, f.face, op)
 }
 
 func hog_print(s string, x, y float64) { hog_printf(s, x, y, 0, 0) }
+
+// The lines of s: its own, each broken between words where it would be
+// wider than width (a word wider than width alone stays whole).
+func hog_wrap(f *hog_Font, s string, width float64) []string {
+	var lines []string
+	for _, para := range strings.Split(s, "\n") {
+		if width <= 0 {
+			lines = append(lines, para)
+			continue
+		}
+		line := ""
+		for _, word := range strings.Fields(para) {
+			if line != "" && hog_textWidth(f, line+" "+word) > width {
+				lines = append(lines, line)
+				line = word
+			} else if line == "" {
+				line = word
+			} else {
+				line += " " + word
+			}
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// How many lines printf makes of s in a width, for placing what follows.
+func hog_lineCount(f *hog_Font, s string, width float64) int { return len(hog_wrap(f, s, width)) }

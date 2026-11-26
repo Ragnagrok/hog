@@ -1,0 +1,21 @@
+-- Gamepads, as love.joystick's gamepad functions. A gamepad is numbered
+-- from 1, in the order it was connected. Buttons and axes have LÖVE's
+-- names, on the standard layout (an Xbox pad's): "a" "b" "x" "y" (the four
+-- on the right, "a" the bottom one), "back" "start" "guide",
+-- "leftshoulder" "rightshoulder", "leftstick" "rightstick", "dpup"
+-- "dpdown" "dpleft" "dpright"; axes "leftx" "lefty" "rightx" "righty"
+-- "triggerleft" "triggerright". The callbacks gamepadpressed and
+-- gamepadreleased say when a button goes down or up.
+module Hog.Joystick (getJoystickCount, getName, isGamepadDown, getGamepadAxis) where
+
+-- How many gamepads are connected.
+foreign import go "hog_getJoystickCount" getJoystickCount :: IO Int
+
+foreign import go "hog_gamepadName" getName :: Int -> IO String
+
+-- Whether the button of the gamepad is held now.
+foreign import go "hog_isGamepadDown" isGamepadDown :: Int -> String -> IO Bool
+
+-- Where the axis of the gamepad is: a stick from -1 to 1 (left and up are
+-- negative), 0 at rest; a trigger from 0 to 1.
+foreign import go "hog_getGamepadAxis" getGamepadAxis :: Int -> String -> IO Double

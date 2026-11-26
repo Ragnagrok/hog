@@ -4,7 +4,8 @@ Games in [Hago](https://github.com/Ragnagrok/hago), the way [LÖVE](https://love
 them in Lua, on [Ebitengine](https://ebitengine.org). A game gives Hög its window and its
 callbacks, and Hög calls them: `load` once, `update` sixty times a second, `draw` on every
 frame, `keypressed` and `keyreleased` when a key goes down or up, `mousepressed` and
-`mousereleased` when a mouse button does.
+`mousereleased` when a mouse button does, `wheelmoved` when the wheel turns, `gamepadpressed`
+and `gamepadreleased` when a gamepad's button goes down or up.
 
 ```haskell
 import qualified Hog
@@ -43,9 +44,11 @@ module proxy. On Linux, Ebitengine needs the X11 and OpenGL development librarie
 | Module | LÖVE's | What |
 |---|---|---|
 | `Hog` | `love.run`, `love.event.quit` | `run`, `Config` (title, width, height), `Callbacks`, `quit` |
-| `Hog.Graphics` | `love.graphics` | colours (`setColor`, `setBackgroundColor`); shapes (`rectangle`, `circle`, `line`, `polygon`); images from PNG or JPEG files (`newImage`, `newQuad` for a frame of a sheet, `draw` turned, scaled and tinted, `drawAt`); fonts (`newFont` from a TrueType file, `defaultFont`, Go's own, `setFont`, `textWidth`); text (`print`, `printf` aligned in a width); a camera (`push`, `pop`, `translate`, `scale`, `origin`) |
+| `Hog.Graphics` | `love.graphics` | colours (`setColor`, `setBackgroundColor`); shapes (`rectangle`, `circle`, `line`, `polygon`); images from PNG or JPEG files (`newImage`, `newQuad` for a frame of a sheet, `draw` turned, scaled and tinted, `drawAt`); fonts (`newFont` from a TrueType file, `defaultFont`, Go's own, `setFont`, `textWidth`); text (`print`, `printf` broken into lines and aligned in a width); a camera (`push`, `pop`, `translate`, `scale`, `rotate`, `origin`) |
 | `Hog.Keyboard` | `love.keyboard` | `isDown`, with LÖVE's key names (`"a"`, `"space"`, `"return"`, `"up"`, `"lshift"`) |
 | `Hog.Mouse` | `love.mouse` | `getPosition`, `getX`, `getY`, `isDown` (1 left, 2 right, 3 middle) |
+| `Hog.Joystick` | `love.joystick` | gamepads: `getJoystickCount`, `getName`, `isGamepadDown`, `getGamepadAxis`, with LÖVE's names (`"a"`, `"dpup"`, `"leftx"`, `"triggerleft"`) |
+| `Hog.Filesystem` | `love.filesystem` | files kept between runs, in a directory of the game's own: `write`, `read`, `exists`, `remove`, `getSaveDirectory`, `setIdentity` |
 | `Hog.Audio` | `love.audio` | `newSource` from a WAV, Ogg Vorbis or MP3 file, `play`, `stop`, `isPlaying`, `setVolume`, `setLooping` |
 | `Hog.Timer` | `love.timer` | `getFPS`, `getTime`, `getDelta` |
 
@@ -55,21 +58,27 @@ module proxy. On Linux, Ebitengine needs the X11 and OpenGL development librarie
   value and a pure function from a step to the next, as `examples/pong` does.
 - **Files** (images, fonts, sounds) are read from the game's directory: `hog run` runs the game
   there.
-- **Not yet:** rotating the whole camera, text that wraps, the mouse wheel, joysticks, shaders,
-  and saving files.
+- **Saved files** go to `~/.local/share/hog/IDENTITY` (the `identity` of the `Config`, its title
+  unless it says otherwise), from when `run` starts: read them in `load`.
+- **Not yet:** shaders, canvases (drawing into an image), joysticks without a gamepad layout, and
+  the clipboard.
 
-Two games show it:
+Three games show it:
 
 - `examples/pong`: Pong for two players at one keyboard: W and S, the arrows, space to serve.
+  With gamepads, the first moves the left paddle and the second the right one.
 - `examples/targets`: click on the targets before they shrink away. An image with two frames,
-  scaled and faded; fonts and coloured text; a sound; the mouse. Its image and sound are made by
-  `tools/targets-assets.go`, so they are no one else's.
+  scaled and faded; fonts and coloured text; a sound; the mouse; the best score kept between
+  runs. Its image and sound are made by `tools/targets-assets.go`, so they are no one else's.
+- `examples/camera`: a camera over a world bigger than the window, moved with the arrows, turned
+  with Q and E, zoomed with the wheel; a panel of text broken into lines.
 
 ## Testing a game
 
 Two environment variables let a game run without anyone at the keyboard:
 `HOG_PRESS=10:space,90:escape` gives `keypressed` those keys at those updates (and
-`90:click@364x392` clicks the left button there), and `HOG_SCREENSHOT=50:shot.png` saves what is
+`90:click@364x392` clicks the left button there), `HOG_HOLD=1-40:e` holds a key from update 1 to
+40 for `Hog.Keyboard.isDown`, and `HOG_SCREENSHOT=50:shot.png` saves what is
 drawn at update 50 as a PNG and quits. With `HAGO_RANDOM_SEED` set, Hago's random numbers are
 the same on every run, so a test can know where things are.
 
@@ -77,10 +86,11 @@ the same on every run, so a test can know where things are.
 cd examples/targets && HAGO_RANDOM_SEED=7 HOG_PRESS=90:click@364x392 HOG_SCREENSHOT=93:hit.png .hog/game
 ```
 
-## What Hago lacks for it
+## What it asks of Hago
 
-- **A program that gives Go a function gets Hago's concurrent runtime** (thunks that take a lock),
-  since Go may call it from any goroutine. Ebitengine calls `update` and `draw` one after the
-  other, never at once, so the sequential runtime would do; Hago has no way to say so yet.
+- **Callbacks on one goroutine at a time.** A program that gives Go a function gets Hago's
+  concurrent runtime, since Go may call it from any goroutine; Ebitengine calls the callbacks one
+  at a time, so `Hog.run` is declared `foreign import go sequential`, and a game keeps the runtime
+  for one goroutine, whose thunks take no lock (the race detector finds nothing in the examples).
 - **Modules are found next to the main file or in Hago's library,** so `hog` copies Hög's next to
   the game's; and a Go module the program uses (Ebitengine) needs a `go.mod`, which `hog` brings.

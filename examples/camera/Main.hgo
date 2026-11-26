@@ -1,0 +1,84 @@
+-- A camera over a world bigger than the window: the arrows move it, Q and
+-- E turn it, the mouse wheel zooms, R puts it back, escape quits. The
+-- panel's text is broken into lines to fit its width. Run it with
+-- hog run examples/camera.
+import qualified Hog
+import Hog (Callbacks (..), Config (..))
+import qualified Hog.Graphics as Graphics
+import Hog.Graphics (Align (..), DrawMode (..))
+import qualified Hog.Keyboard as Keyboard
+import Data.IORef
+
+data Camera = Camera {x, y, angle, zoom :: Double}
+
+home :: Camera
+home = Camera {x = 0, y = 0, angle = 0, zoom = 1}
+
+-- The camera moved by the keys held, in the direction it faces.
+move :: Double -> (Bool, Bool, Bool, Bool, Bool, Bool) -> Camera -> Camera
+move dt (left, right, up, down, turnL, turnR) c =
+  let speed = 300 / c.zoom
+      across = (if right then 1 else 0) - (if left then 1 else 0)
+      along = (if down then 1 else 0) - (if up then 1 else 0)
+      turn = (if turnR then 1 else 0) - (if turnL then 1 else 0)
+      dx = across * cos c.angle - along * sin c.angle
+      dy = across * sin c.angle + along * cos c.angle
+   in c {x = c.x + dx * speed * dt, y = c.y + dy * speed * dt, angle = c.angle + turn * 1.5 * dt}
+
+-- A field of shapes around the origin, one for each point of a grid.
+world :: IO ()
+world = do
+  mapM_ (\(i, j) -> do
+          let px = fromIntegral i * 120
+              py = fromIntegral j * 120
+              hue = fromIntegral ((i * 7 + j * 3) `mod` 10) / 10
+          Graphics.setColor (0.3 + 0.7 * hue) (0.9 - 0.6 * hue) 0.6 1
+          if (i + j) `mod` 3 == 0
+            then Graphics.circle Fill px py 30
+            else if (i + j) `mod` 3 == 1
+              then Graphics.rectangle Fill (px - 25) (py - 25) 50 50
+              else Graphics.polygon Line [px, py - 32, px + 30, py + 24, px - 30, py + 24])
+        [(i, j) | i <- [-8 .. 8 :: Int], j <- [-8 .. 8 :: Int]]
+  Graphics.setColor 1 1 1 1
+  Graphics.line (-1000) 0 1000 0
+  Graphics.line 0 (-1000) 0 1000
+
+panel :: Camera -> IO ()
+panel c = do
+  Graphics.setColor 0 0 0 0.7
+  Graphics.rectangle Fill 10 10 260 150
+  Graphics.setColor 1 1 1 1
+  Graphics.printf
+    ("A world of shapes, and a camera over it. The arrows move it, Q and E turn it, "
+      ++ "the wheel zooms, R puts it back.\nzoom " ++ show (fromIntegral (round (c.zoom * 100)) / 100 :: Double))
+    20 18 240 AlignLeft
+
+main :: IO ()
+main = do
+  cam <- newIORef home
+  let keys = (,,,,,) <$> Keyboard.isDown "left" <*> Keyboard.isDown "right" <*> Keyboard.isDown "up"
+        <*> Keyboard.isDown "down" <*> Keyboard.isDown "q" <*> Keyboard.isDown "e"
+  Hog.run
+    Hog.config {title = "Camera"}
+    Hog.callbacks
+      { load = Graphics.setBackgroundColor 0.1 0.1 0.12 1
+      , update = \dt -> do
+          k <- keys
+          modifyIORef cam (move dt k)
+      , draw = do
+          c <- readIORef cam
+          Graphics.push
+          -- the camera's point at the middle of the window, turned and zoomed around it
+          Graphics.translate 400 300
+          Graphics.scale c.zoom c.zoom
+          Graphics.rotate (negate c.angle)
+          Graphics.translate (negate c.x) (negate c.y)
+          world
+          Graphics.pop
+          panel c
+      , wheelmoved = \_ dy -> modifyIORef cam (\c -> c {zoom = max 0.2 (min 5 (c.zoom * (1 + 0.1 * dy)))})
+      , keypressed = \key -> case key of
+          "r" -> writeIORef cam home
+          "escape" -> Hog.quit
+          _ -> pure ()
+      }

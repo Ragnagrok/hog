@@ -1,6 +1,7 @@
 -- Pong, two players at one keyboard: W and S move the left paddle, the
--- arrows the right one, space serves, escape quits. Run it with
--- hog run examples/pong.
+-- arrows the right one, space serves, escape quits; or with gamepads, the
+-- first for the left paddle and the second for the right, the stick or the
+-- pad to move and A to serve. Run it with hog run examples/pong.
 --
 -- The game is a value, and what happens in a step a function of it and of
 -- the keys held; the callbacks keep it in an IORef, as a LÖVE game keeps
@@ -9,6 +10,7 @@ import qualified Hog
 import Hog (Callbacks (..), Config (..))
 import qualified Hog.Graphics as Graphics
 import Hog.Graphics (DrawMode (..))
+import qualified Hog.Joystick as Joystick
 import qualified Hog.Keyboard as Keyboard
 import Data.IORef
 
@@ -112,10 +114,20 @@ draw g = do
   Graphics.print (show g.rightScore) (screenW / 2 + 52) 20
   when g.serving (Graphics.print "space: serve   W/S, arrows: move   escape: quit" (screenW / 2 - 140) (screenH - 40))
 
+-- A gamepad's stick or pad pushed up, or down.
+padUp, padDown :: Int -> IO Bool
+padUp n = (||) <$> Joystick.isGamepadDown n "dpup" <*> ((< -0.5) <$> Joystick.getGamepadAxis n "lefty")
+padDown n = (||) <$> Joystick.isGamepadDown n "dpdown" <*> ((> 0.5) <$> Joystick.getGamepadAxis n "lefty")
+
 main :: IO ()
 main = do
   game <- newIORef start
-  let held = Held <$> Keyboard.isDown "w" <*> Keyboard.isDown "s" <*> Keyboard.isDown "up" <*> Keyboard.isDown "down"
+  let either2 a b = (||) <$> a <*> b
+      held = Held
+        <$> either2 (Keyboard.isDown "w") (padUp 1)
+        <*> either2 (Keyboard.isDown "s") (padDown 1)
+        <*> either2 (Keyboard.isDown "up") (padUp 2)
+        <*> either2 (Keyboard.isDown "down") (padDown 2)
   Hog.run
     Hog.config {title = "Pong"}
     Hog.callbacks
@@ -127,4 +139,5 @@ main = do
           "space" -> modifyIORef game serve
           "escape" -> Hog.quit
           _ -> pure ()
+      , gamepadpressed = \_ button -> when (button == "a") (modifyIORef game serve)
       }
