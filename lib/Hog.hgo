@@ -1,0 +1,58 @@
+-- Hög: games in Hago, the way LÖVE makes them in Lua. A game gives run its
+-- window and its callbacks, as LÖVE's love.load, love.update, love.draw and
+-- love.keypressed:
+--
+--   main = Hog.run Hog.config { title = "Pong" } Hog.callbacks
+--     { update = \dt -> modifyIORef ball (move dt)
+--     , draw = Graphics.rectangle Fill 10 10 20 20
+--     , keypressed = \key -> when (key == "escape") Hog.quit
+--     }
+--
+-- The state of a game is kept where the program likes, in IORefs as a Lua
+-- game keeps it in globals. Drawing is done by actions that draw when they
+-- run, inside draw (Hog.Graphics); the keyboard is read with
+-- Hog.Keyboard.isDown and the time with Hog.Timer. Update runs sixty times
+-- a second, with the seconds since the last as dt, always 1/60: a fixed
+-- step, so a game runs the same on every machine.
+module Hog (Config (..), Callbacks (..), config, callbacks, run, quit) where
+
+-- The window: its title and its size in pixels, which is also the size of
+-- what draw draws on.
+data Config = Config {title :: String, width :: Int, height :: Int}
+
+-- An 800 by 600 window, as LÖVE's.
+config :: Config
+config = Config {title = "Hög", width = 800, height = 600}
+
+-- What the game does: load once before the window opens, update on each
+-- step with the seconds since the last, draw on each frame, keypressed and
+-- keyreleased with the name of the key (LÖVE's: "a", "1", "space",
+-- "return", "escape", "up", "lshift", "f1").
+data Callbacks = Callbacks
+  { load :: IO ()
+  , update :: Double -> IO ()
+  , draw :: IO ()
+  , keypressed :: String -> IO ()
+  , keyreleased :: String -> IO ()
+  }
+
+-- Callbacks that do nothing, to update with the ones a game needs.
+callbacks :: Callbacks
+callbacks =
+  Callbacks
+    { load = pure ()
+    , update = \_ -> pure ()
+    , draw = pure ()
+    , keypressed = \_ -> pure ()
+    , keyreleased = \_ -> pure ()
+    }
+
+foreign import go "hog_run" hogRun
+  :: String -> Int -> Int -> IO () -> (Double -> IO ()) -> IO () -> (String -> IO ()) -> (String -> IO ()) -> IO ()
+
+-- Opens the window and runs the game until it quits or the window is closed.
+run :: Config -> Callbacks -> IO ()
+run c cb = hogRun c.title c.width c.height cb.load cb.update cb.draw cb.keypressed cb.keyreleased
+
+-- Closes the window after this step.
+foreign import go "hog_quit" quit :: IO ()

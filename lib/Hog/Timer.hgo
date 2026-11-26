@@ -1,0 +1,11 @@
+-- Time, as love.timer.
+module Hog.Timer (getFPS, getTime, getDelta) where
+
+-- Frames drawn in the last second.
+foreign import go "hog_getFPS" getFPS :: IO Int
+
+-- Seconds since the game started.
+foreign import go "hog_getTime" getTime :: IO Double
+
+-- The seconds between two updates: always 1/60.
+foreign import go "hog_getDelta" getDelta :: IO Double

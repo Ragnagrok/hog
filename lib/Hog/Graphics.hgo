@@ -1,0 +1,38 @@
+-- Drawing, as love.graphics: actions that draw on the window when they run
+-- inside the draw callback, in the colour set last. Coordinates are pixels
+-- from the top left corner; colours are red, green, blue and alpha from 0
+-- to 1. Meant to be imported qualified: import qualified Hog.Graphics as
+-- Graphics.
+module Hog.Graphics (DrawMode (..), setColor, setBackgroundColor, rectangle, circle, line, print) where
+
+import Prelude hiding (print)
+
+-- A shape filled, or only its outline.
+data DrawMode = Fill | Line
+
+foreign import go "hog_setColor" setColor :: Double -> Double -> Double -> Double -> IO ()
+
+-- The colour the window is cleared to before each frame.
+foreign import go "hog_setBackgroundColor" setBackgroundColor :: Double -> Double -> Double -> Double -> IO ()
+
+foreign import go "hog_rectangle" hogRectangle :: Bool -> Double -> Double -> Double -> Double -> IO ()
+
+foreign import go "hog_circle" hogCircle :: Bool -> Double -> Double -> Double -> IO ()
+
+-- At x, y, of a width and a height.
+rectangle :: DrawMode -> Double -> Double -> Double -> Double -> IO ()
+rectangle mode x y w h = hogRectangle (filled mode) x y w h
+
+-- Centred at x, y, of a radius.
+circle :: DrawMode -> Double -> Double -> Double -> IO ()
+circle mode x y r = hogCircle (filled mode) x y r
+
+-- From x1, y1 to x2, y2.
+foreign import go "hog_line" line :: Double -> Double -> Double -> Double -> IO ()
+
+-- Text at x, y, in Ebitengine's small debug font, always white for now.
+foreign import go "hog_print" print :: String -> Double -> Double -> IO ()
+
+filled :: DrawMode -> Bool
+filled Fill = True
+filled Line = False

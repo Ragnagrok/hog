@@ -1,0 +1,130 @@
+-- Pong, two players at one keyboard: W and S move the left paddle, the
+-- arrows the right one, space serves, escape quits. Run it with
+-- hog run examples/pong.
+--
+-- The game is a value, and what happens in a step a function of it and of
+-- the keys held; the callbacks keep it in an IORef, as a LÖVE game keeps
+-- its state in globals.
+import qualified Hog
+import Hog (Callbacks (..), Config (..))
+import qualified Hog.Graphics as Graphics
+import Hog.Graphics (DrawMode (..))
+import qualified Hog.Keyboard as Keyboard
+import Data.IORef
+
+data Ball = Ball {x, y, dx, dy :: Double}
+
+data Game = Game
+  { left, right :: Double   -- the top of each paddle
+  , ball :: Ball
+  , leftScore, rightScore :: Int
+  , serving :: Bool         -- the ball waits in the middle for space
+  , serveTo :: Double       -- the way it goes when served: 1 right, -1 left
+  }
+
+-- The keys that move the paddles, held or not.
+data Held = Held {w, s, up, down :: Bool}
+
+screenW, screenH, paddleW, paddleH, paddleSpeed, ballSize, ballSpeed, margin :: Double
+screenW = 800
+screenH = 600
+paddleW = 12
+paddleH = 80
+paddleSpeed = 420
+ballSize = 10
+ballSpeed = 320
+margin = 30
+
+start :: Game
+start = Game
+  { left = (screenH - paddleH) / 2
+  , right = (screenH - paddleH) / 2
+  , ball = centred
+  , leftScore = 0
+  , rightScore = 0
+  , serving = True
+  , serveTo = 1
+  }
+
+centred :: Ball
+centred = Ball {x = (screenW - ballSize) / 2, y = (screenH - ballSize) / 2, dx = 0, dy = 0}
+
+serve :: Game -> Game
+serve g = if g.serving then g {serving = False, ball = centred {dx = ballSpeed * g.serveTo, dy = ballSpeed * 0.5}} else g
+
+-- A paddle moved by its keys, kept on the screen.
+movePaddle :: Double -> Bool -> Bool -> Double -> Double
+movePaddle dt upKey downKey top =
+  let v = (if upKey then -paddleSpeed else 0) + (if downKey then paddleSpeed else 0)
+   in max 0 (min (screenH - paddleH) (top + v * dt))
+
+-- One step of the game.
+step :: Double -> Held -> Game -> Game
+step dt held g0 =
+  let g = g0 {left = movePaddle dt held.w held.s g0.left, right = movePaddle dt held.up held.down g0.right}
+   in if g.serving then g else scored (bounce g {ball = moveBall dt g.ball})
+
+moveBall :: Double -> Ball -> Ball
+moveBall dt b = b {x = b.x + b.dx * dt, y = b.y + b.dy * dt}
+
+-- Off the top and bottom walls, and off a paddle it reaches, faster each
+-- time, and steeper the further from the paddle's middle it hits.
+bounce :: Game -> Game
+bounce g =
+  let b0 = g.ball
+      b1
+        | b0.y < 0 = b0 {y = 0, dy = negate b0.dy}
+        | b0.y + ballSize > screenH = b0 {y = screenH - ballSize, dy = negate b0.dy}
+        | otherwise = b0
+      b2
+        | b1.dx < 0 && hits b1 margin g.left = offPaddle b1 (margin + paddleW) g.left
+        | b1.dx > 0 && hits b1 (screenW - margin - paddleW) g.right = offPaddle b1 (screenW - margin - paddleW - ballSize) g.right
+        | otherwise = b1
+   in g {ball = b2}
+
+hits :: Ball -> Double -> Double -> Bool
+hits b px top = b.x < px + paddleW && b.x + ballSize > px && b.y + ballSize > top && b.y < top + paddleH
+
+offPaddle :: Ball -> Double -> Double -> Ball
+offPaddle b atX top =
+  let offset = (b.y + ballSize / 2 - (top + paddleH / 2)) / (paddleH / 2)
+      speed = 1.06 * sqrt (b.dx * b.dx + b.dy * b.dy)
+      way = if b.dx < 0 then 1 else -1
+   in b {x = atX, dx = way * speed * 0.8, dy = speed * 0.6 * offset}
+
+-- A ball past a paddle is a point for the other side, which serves next
+-- towards the one who missed.
+scored :: Game -> Game
+scored g
+  | g.ball.x + ballSize < 0 = g {rightScore = g.rightScore + 1, serving = True, serveTo = -1, ball = centred}
+  | g.ball.x > screenW = g {leftScore = g.leftScore + 1, serving = True, serveTo = 1, ball = centred}
+  | otherwise = g
+
+draw :: Game -> IO ()
+draw g = do
+  Graphics.setColor 0.35 0.35 0.4 1
+  mapM_ (\i -> Graphics.rectangle Fill (screenW / 2 - 2) (fromIntegral i * 30 + 5) 4 18) [0 .. 19 :: Int]
+  Graphics.setColor 1 1 1 1
+  Graphics.rectangle Fill margin g.left paddleW paddleH
+  Graphics.rectangle Fill (screenW - margin - paddleW) g.right paddleW paddleH
+  Graphics.rectangle Fill g.ball.x g.ball.y ballSize ballSize
+  Graphics.print (show g.leftScore) (screenW / 2 - 60) 20
+  Graphics.print (show g.rightScore) (screenW / 2 + 52) 20
+  when g.serving (Graphics.print "space: serve   W/S, arrows: move   escape: quit" (screenW / 2 - 140) (screenH - 40))
+
+main :: IO ()
+main = do
+  game <- newIORef start
+  let held = Held <$> Keyboard.isDown "w" <*> Keyboard.isDown "s" <*> Keyboard.isDown "up" <*> Keyboard.isDown "down"
+  Hog.run
+    Hog.config {title = "Pong"}
+    Hog.callbacks
+      { update = \dt -> do
+          h <- held
+          modifyIORef game (step dt h)
+      , draw = readIORef game >>= draw
+      , keypressed = \key -> case key of
+          "space" -> modifyIORef game serve
+          "escape" -> Hog.quit
+          _ -> pure ()
+      }

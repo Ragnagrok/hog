@@ -1,0 +1,6 @@
+-- The keyboard, as love.keyboard. Keys have LÖVE's names: "a", "1",
+-- "space", "return", "escape", "up", "lshift", "f1".
+module Hog.Keyboard (isDown) where
+
+-- Whether the key is held now.
+foreign import go "hog_isDown" isDown :: String -> IO Bool
