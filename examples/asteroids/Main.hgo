@@ -1,0 +1,371 @@
+-- Asteroids. The arrows turn the ship and thrust, space fires, P pauses,
+-- escape quits; with a gamepad, the pad or the stick turns, A fires and
+-- the right shoulder or B thrusts. Rocks split in two when shot, down to
+-- the smallest; everything goes round the edges of the screen. Clear a
+-- wave for the next, bigger one. The best score is kept between runs.
+-- Run it with hog run examples/asteroids.
+--
+-- A step of the game is a pure function: of the time, the controls and
+-- the game, the next game and the sounds it makes. The callbacks read the
+-- controls, play the sounds and draw. The sounds are made by
+-- tools/asteroids-assets.go.
+import qualified Hog
+import Hog (Callbacks (..), Config (..))
+import qualified Hog.Audio as Audio
+import qualified Hog.Filesystem as Filesystem
+import qualified Hog.Graphics as Graphics
+import Hog.Graphics (Align (..), DrawMode (..))
+import qualified Hog.Joystick as Joystick
+import qualified Hog.Keyboard as Keyboard
+import Data.IORef
+import System.Random
+
+-- The world -----------------------------------------------------------------------------
+
+data Ship = Ship {x, y, dx, dy, angle, safe :: Double}   -- safe: seconds it cannot be hit
+
+data Rock = Rock {x, y, dx, dy, angle, spin :: Double, size :: Int, shape :: [Double]}
+
+data Bullet = Bullet {x, y, dx, dy, life :: Double}
+
+data Particle = Particle {x, y, dx, dy, life :: Double}
+
+data Screen = Title | Playing | Paused | Over
+
+data Game = Game
+  { screen :: Screen
+  , ship :: Ship
+  , alive :: Bool          -- the ship is on the screen; if not, it comes back at respawn 0
+  , respawn :: Double
+  , rocks :: [Rock]
+  , bullets :: [Bullet]
+  , particles :: [Particle]
+  , score, lives, level, best :: Int
+  , cooldown :: Double      -- seconds until the ship can fire again
+  , thrusting :: Bool
+  , gen :: StdGen
+  }
+
+data Controls = Controls {left, right, thrust, fire :: Bool}
+
+data Sound = Shoot | Bang
+
+width, height, turnSpeed, thrustPower, drag, bulletSpeed, bulletLife, fireDelay :: Double
+width = 800
+height = 600
+turnSpeed = 4.5
+thrustPower = 260
+drag = 0.6
+bulletSpeed = 520
+bulletLife = 1.0
+fireDelay = 0.22
+
+-- The radius of a rock of a size: 3 is the biggest, 1 the smallest.
+radiusOf :: Int -> Double
+radiusOf s = if s >= 3 then 46 else if s == 2 then 24 else 12
+
+pointsOf :: Int -> Int
+pointsOf s = if s >= 3 then 20 else if s == 2 then 50 else 100
+
+-- Positions go round the edges.
+wrap :: Double -> Double -> Double
+wrap limit v = v - limit * fromIntegral (floor (v / limit) :: Int)
+
+-- A position a distance away on the screen, the shortest way round.
+distance2 :: Double -> Double -> Double -> Double -> Double
+distance2 ax ay bx by =
+  let ddx = abs' (ax - bx)
+      ddy = abs' (ay - by)
+      wx = min ddx (width - ddx)
+      wy = min ddy (height - ddy)
+   in wx * wx + wy * wy
+
+abs' :: Double -> Double
+abs' v = if v < 0 then negate v else v
+
+-- Starting --------------------------------------------------------------------------------
+
+centreShip :: Ship
+centreShip = Ship {x = width / 2, y = height / 2, dx = 0, dy = 0, angle = negate (pi / 2), safe = 2.5}
+
+-- A rock of a size somewhere, drifting and turning, with a jagged outline.
+newRock :: Int -> Double -> Double -> StdGen -> (Rock, StdGen)
+newRock size x y g0 =
+  let (heading, g1) = randomR (0, 2 * pi) g0
+      (speed, g2) = randomR (30, 70 + 30 * fromIntegral (3 - size)) g1
+      (spin, g3) = randomR (-1.2, 1.2) g2
+      (g4, g5) = split g3
+   in (Rock {x, y, dx = speed * cos heading, dy = speed * sin heading, angle = 0, spin, size, shape = take 11 (randomRs (0.7, 1.15) g4)}, g5)
+
+-- A wave of rocks away from the middle, where the ship starts.
+wave :: Int -> StdGen -> ([Rock], StdGen)
+wave level g0 = go (3 + level) g0
+  where
+    go 0 g = ([], g)
+    go n g =
+      let (x, g1) = randomR (0, width) g
+          (y, g2) = randomR (0, height) g1
+       in if distance2 x y (width / 2) (height / 2) < 200 * 200
+            then go n g2
+            else
+              let (r, g3) = newRock 3 x y g2
+                  (rest, g4) = go (n - 1) g3
+               in (r : rest, g4)
+
+newGame :: Int -> StdGen -> Game
+newGame best g0 =
+  let (rocks, g1) = wave 1 g0
+   in Game
+        { screen = Playing, ship = centreShip, alive = True, respawn = 0, rocks, bullets = [], particles = []
+        , score = 0, lives = 3, level = 1, best, cooldown = 0, thrusting = False, gen = g1 }
+
+-- Before a game starts: rocks drift behind the title.
+titleScreen :: Int -> StdGen -> Game
+titleScreen best g = (newGame best g) {screen = Title, alive = False}
+
+-- A step ------------------------------------------------------------------------------------
+
+step :: Double -> Controls -> Game -> (Game, [Sound])
+step dt c g = case g.screen of
+  Playing -> play dt c g
+  Paused -> (g, [])
+  _ -> (drift dt g, [])
+
+-- Rocks and particles move; nothing else happens.
+drift :: Double -> Game -> Game
+drift dt g = g {rocks = map (moveRock dt) g.rocks, particles = moveParticles dt g.particles}
+
+play :: Double -> Controls -> Game -> (Game, [Sound])
+play dt c g0 =
+  let g1 = drift dt g0 {thrusting = g0.alive && c.thrust}
+      (g2, fired) = if g1.alive then flyShip dt c g1 else (respawning dt g1, [])
+      g3 = g2 {bullets = [b {x = wrap width (b.x + b.dx * dt), y = wrap height (b.y + b.dy * dt), life = b.life - dt} | b <- g2.bullets, b.life > dt]}
+      (g4, hits) = shoot g3
+      (g5, crashed) = crash g4
+      g6 = if null g5.rocks then nextWave g5 else g5
+   in (g6, fired ++ hits ++ crashed)
+
+-- The ship turned, pushed and fired by the controls.
+flyShip :: Double -> Controls -> Game -> (Game, [Sound])
+flyShip dt c g =
+  let s0 = g.ship
+      turn = (if c.right then 1 else 0) - (if c.left then 1 else 0)
+      a = s0.angle + turn * turnSpeed * dt
+      push = if c.thrust then thrustPower * dt else 0
+      keep = 1 - drag * dt
+      vx = (s0.dx + push * cos a) * keep
+      vy = (s0.dy + push * sin a) * keep
+      s1 = s0 {x = wrap width (s0.x + vx * dt), y = wrap height (s0.y + vy * dt), dx = vx, dy = vy, angle = a, safe = max 0 (s0.safe - dt)}
+      ready = g.cooldown <= dt
+      bullet = Bullet {x = s1.x + 14 * cos a, y = s1.y + 14 * sin a, dx = vx + bulletSpeed * cos a, dy = vy + bulletSpeed * sin a, life = bulletLife}
+   in if c.fire && ready
+        then (g {ship = s1, bullets = bullet : g.bullets, cooldown = fireDelay}, [Shoot])
+        else (g {ship = s1, cooldown = max 0 (g.cooldown - dt)}, [])
+
+-- The ship comes back in the middle, safe for a while, when its time has
+-- come and there is a life left.
+respawning :: Double -> Game -> Game
+respawning dt g
+  | g.respawn > dt = g {respawn = g.respawn - dt}
+  | g.lives > 0 = g {alive = True, ship = centreShip, respawn = 0}
+  | otherwise = g {screen = Over, best = max g.best g.score}
+
+moveRock :: Double -> Rock -> Rock
+moveRock dt r = r {x = wrap width (r.x + r.dx * dt), y = wrap height (r.y + r.dy * dt), angle = r.angle + r.spin * dt}
+
+moveParticles :: Double -> [Particle] -> [Particle]
+moveParticles dt ps = [p {x = p.x + p.dx * dt, y = p.y + p.dy * dt, life = p.life - dt} | p <- ps, p.life > dt]
+
+-- Bullets that reach a rock break it, for its points: a rock bigger than
+-- the smallest splits in two.
+shoot :: Game -> (Game, [Sound])
+shoot g = go g.bullets [] g {bullets = []}
+  where
+    go :: [Bullet] -> [Bullet] -> Game -> (Game, [Sound])
+    go [] kept acc = (acc {bullets = kept}, [])
+    go (b : bs) kept acc =
+      case break (\r -> distance2 b.x b.y r.x r.y < radiusOf r.size * radiusOf r.size) acc.rocks of
+        (before, r : after) ->
+          let broken = explode r.x r.y (acc {rocks = before ++ after, score = acc.score + pointsOf r.size})
+              split2 = splitRock r broken
+              (done, sounds) = go bs kept split2
+           in (done, Bang : sounds)
+        _ -> go bs (b : kept) acc
+
+-- A rock bigger than the smallest leaves two of the next size where it was.
+splitRock :: Rock -> Game -> Game
+splitRock r g
+  | r.size <= 1 = g
+  | otherwise =
+      let (a, g1) = newRock (r.size - 1) r.x r.y g.gen
+          (b, g2) = newRock (r.size - 1) r.x r.y g1
+       in g {rocks = a : b : g.rocks, gen = g2}
+
+-- Pieces flying from where something broke.
+explode :: Double -> Double -> Game -> Game
+explode x y g =
+  let (g1, g2) = split g.gen
+      headings = take 14 (randomRs (0, 2 * pi) g1)
+      speeds = randomRs (40, 220) g2
+      lives = randomRs (0.4, 1.0) (snd (split g2))
+      pieces = [Particle {x, y, dx = s * cos h, dy = s * sin h, life = l} | (h, s, l) <- zip3 headings speeds lives]
+   in g {particles = pieces ++ g.particles, gen = snd (next g2)}
+
+-- The ship, unless it is safe, breaks on a rock it touches: a life lost.
+crash :: Game -> (Game, [Sound])
+crash g
+  | not g.alive || g.ship.safe > 0 = (g, [])
+  | any (\r -> distance2 g.ship.x g.ship.y r.x r.y < (radiusOf r.size + 10) * (radiusOf r.size + 10)) g.rocks =
+      (explode g.ship.x g.ship.y g {alive = False, lives = g.lives - 1, respawn = 2, thrusting = False}, [Bang])
+  | otherwise = (g, [])
+
+nextWave :: Game -> Game
+nextWave g =
+  let (rocks, g1) = wave (g.level + 1) g.gen
+   in g {rocks, level = g.level + 1, gen = g1, ship = g.ship {safe = 2}}
+
+-- Drawing -------------------------------------------------------------------------------------
+
+data Assets = Assets {shoot, bang, engine :: Audio.Source, big, small :: Graphics.Font}
+
+-- The ship's outline at x, y facing angle, and its flame when it thrusts.
+drawShip :: Bool -> Double -> Double -> Double -> Double -> IO ()
+drawShip flame x y a scale = do
+  let point d r = [x + scale * r * cos (a + d), y + scale * r * sin (a + d)]
+  Graphics.polygon Line (point 0 16 ++ point 2.5 12 ++ point pi 5 ++ point (negate 2.5) 12)
+  when flame (Graphics.polygon Line (point 2.8 7 ++ point pi 15 ++ point (negate 2.8) 7))
+
+drawRock :: Rock -> IO ()
+drawRock r =
+  let n = length r.shape
+      corner (k, m) = let t = r.angle + 2 * pi * fromIntegral k / fromIntegral n in [r.x + radiusOf r.size * m * cos t, r.y + radiusOf r.size * m * sin t]
+   in Graphics.polygon Line (concatMap corner (zip [0 :: Int ..] r.shape))
+
+draw :: Assets -> Double -> Game -> IO ()
+draw a time g = do
+  Graphics.setColor 0.85 0.85 0.9 1
+  mapM_ drawRock g.rocks
+  Graphics.setColor 1 1 0.7 1
+  mapM_ (\b -> Graphics.circle Fill b.x b.y 2) g.bullets
+  mapM_ (\p -> do
+          Graphics.setColor 1 0.7 0.3 (min 1 (p.life * 1.5))
+          Graphics.rectangle Fill p.x p.y 2 2)
+        g.particles
+  Graphics.setColor 1 1 1 1
+  -- a ship that is safe blinks
+  when (g.alive && (g.ship.safe <= 0 || even (floor (time * 10) :: Int)))
+    (drawShip (g.thrusting && even (floor (time * 30) :: Int)) g.ship.x g.ship.y g.ship.angle 1)
+  case g.screen of
+    Title -> do
+      Graphics.setFont a.big
+      Graphics.printf "ASTEROIDS" 0 200 width AlignCenter
+      Graphics.setFont a.small
+      Graphics.printf "arrows: turn and thrust    space: fire    P: pause" 0 290 width AlignCenter
+      Graphics.printf "press enter, or start on a gamepad" 0 330 width AlignCenter
+      when (g.best > 0) (Graphics.printf ("best " ++ show g.best) 0 380 width AlignCenter)
+    _ -> do
+      Graphics.setFont a.small
+      Graphics.print (show g.score) 20 14
+      Graphics.printf ("wave " ++ show g.level) 0 14 width AlignCenter
+      mapM_ (\i -> drawShip False (width - 30 - 22 * fromIntegral i) 30 (negate (pi / 2)) 0.8) [0 .. g.lives - 1]
+      case g.screen of
+        Paused -> do
+          Graphics.setFont a.big
+          Graphics.printf "PAUSED" 0 260 width AlignCenter
+        Over -> do
+          Graphics.setFont a.big
+          Graphics.printf "GAME OVER" 0 220 width AlignCenter
+          Graphics.setFont a.small
+          Graphics.printf ("score " ++ show g.score ++ "    best " ++ show g.best) 0 300 width AlignCenter
+          Graphics.printf "press enter to play again" 0 340 width AlignCenter
+        _ -> pure ()
+
+-- The program ---------------------------------------------------------------------------------
+
+-- The keyboard's controls, or the first gamepad's.
+readControls :: IO Controls
+readControls = do
+  let key k = Keyboard.isDown k
+      pad b = Joystick.isGamepadDown 1 b
+      either2 p q = (||) <$> p <*> q
+  stick <- Joystick.getGamepadAxis 1 "leftx"
+  l <- either2 (key "left") (pad "dpleft")
+  r <- either2 (key "right") (pad "dpright")
+  t <- either2 (key "up") (either2 (pad "rightshoulder") (pad "b"))
+  f <- either2 (key "space") (pad "a")
+  pure Controls {left = l || stick < negate 0.4, right = r || stick > 0.4, thrust = t, fire = f}
+
+loadBest :: IO Int
+loadBest = do
+  saved <- Filesystem.read "best"
+  pure (case saved of
+    Just s -> maybe 0 id (read s)
+    Nothing -> 0)
+
+main :: IO ()
+main = do
+  g0 <- newStdGen
+  game <- newIORef (titleScreen 0 g0)
+  assets <- newIORef Nothing
+  clock <- newIORef 0
+  let withAssets f = readIORef assets >>= maybe (pure ()) f
+      start = do
+        g <- readIORef game
+        fresh <- newStdGen
+        writeIORef game (newGame g.best fresh)
+      saveBest = readIORef game >>= \g -> Filesystem.write "best" (show (max g.best g.score))
+      pressed key = do
+        g <- readIORef game
+        case (g.screen, key) of
+          (Title, "start") -> start
+          (Over, "start") -> start
+          (Playing, "pause") -> writeIORef game g {screen = Paused}
+          (Paused, "pause") -> writeIORef game g {screen = Playing}
+          (_, "quit") -> Hog.quit
+          _ -> pure ()
+  Hog.run
+    Hog.config {title = "Asteroids"}
+    Hog.callbacks
+      { load = do
+          shootS <- Audio.newSource "shoot.wav"
+          bangS <- Audio.newSource "bang.wav"
+          engineS <- Audio.newSource "thrust.wav"
+          Audio.setLooping engineS True
+          Audio.setVolume engineS 0.5
+          big <- Graphics.defaultFont 48
+          small <- Graphics.defaultFont 18
+          writeIORef assets (Just Assets {shoot = shootS, bang = bangS, engine = engineS, big, small})
+          best <- loadBest
+          modifyIORef game (\g -> g {best})
+      , update = \dt -> withAssets (\a -> do
+          modifyIORef clock (+ dt)
+          controls <- readControls
+          before <- readIORef game
+          let (after, sounds) = step dt controls before
+          writeIORef game after
+          mapM_ (\s -> Audio.play (case s of
+                    Shoot -> a.shoot
+                    Bang -> a.bang)) sounds
+          -- the engine sounds while the ship thrusts
+          when (after.thrusting && not before.thrusting) (Audio.play a.engine)
+          when (not after.thrusting && before.thrusting) (Audio.stop a.engine)
+          when (isOver after && not (isOver before)) saveBest)
+      , draw = withAssets (\a -> do
+          t <- readIORef clock
+          readIORef game >>= draw a t)
+      , keypressed = \key -> pressed (case key of
+          "return" -> "start"
+          "p" -> "pause"
+          "escape" -> "quit"
+          other -> other)
+      , gamepadpressed = \_ button -> pressed (case button of
+          "start" -> "start"
+          "back" -> "pause"
+          other -> other)
+      , quit = saveBest
+      }
+
+isOver :: Game -> Bool
+isOver g = case g.screen of
+  Over -> True
+  _ -> False

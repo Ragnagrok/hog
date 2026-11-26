@@ -5,7 +5,8 @@ them in Lua, on [Ebitengine](https://ebitengine.org). A game gives Hög its wind
 callbacks, and Hög calls them: `load` once, `update` sixty times a second, `draw` on every
 frame, `keypressed` and `keyreleased` when a key goes down or up, `mousepressed` and
 `mousereleased` when a mouse button does, `wheelmoved` when the wheel turns, `gamepadpressed`
-and `gamepadreleased` when a gamepad's button goes down or up.
+and `gamepadreleased` when a gamepad's button goes down or up, and `quit` when the game ends, by
+`Hog.quit` or by its window being closed.
 
 ```haskell
 import qualified Hog
@@ -63,7 +64,7 @@ module proxy. On Linux, Ebitengine needs the X11 and OpenGL development librarie
 - **Not yet:** shaders, canvases (drawing into an image), joysticks without a gamepad layout, and
   the clipboard.
 
-Three games show it:
+Four games show it:
 
 - `examples/pong`: Pong for two players at one keyboard: W and S, the arrows, space to serve.
   With gamepads, the first moves the left paddle and the second the right one.
@@ -72,6 +73,11 @@ Three games show it:
   runs. Its image and sound are made by `tools/targets-assets.go`, so they are no one else's.
 - `examples/camera`: a camera over a world bigger than the window, moved with the arrows, turned
   with Q and E, zoomed with the wheel; a panel of text broken into lines.
+- `examples/asteroids`: Asteroids, with a ship that turns, thrusts and fires, rocks that split,
+  particles, sounds (the engine looping while it thrusts), waves, a title, a pause and a game
+  over, the best score kept, and a gamepad. A step is a pure function of the time, the controls
+  and the game, giving the next game and the sounds it makes. Its sounds are made by
+  `tools/asteroids-assets.go`.
 
 ## Testing a game
 

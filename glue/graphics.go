@@ -295,7 +295,8 @@ func hog_print(s string, x, y float64) { hog_printf(s, x, y, 0, 0) }
 func hog_wrap(f *hog_Font, s string, width float64) []string {
 	var lines []string
 	for _, para := range strings.Split(s, "\n") {
-		if width <= 0 {
+		// a line that fits stays as it is, its spaces too
+		if width <= 0 || hog_textWidth(f, para) <= width {
 			lines = append(lines, para)
 			continue
 		}

@@ -34,7 +34,8 @@ config = Config {title = "Hög", width = 800, height = 600, identity = ""}
 -- mousereleased with where the mouse is and the button (1 left, 2 right, 3
 -- middle), wheelmoved with how far the wheel turned across and down, and
 -- gamepadpressed and gamepadreleased with the number of the gamepad and
--- the button's name (see Hog.Joystick).
+-- the button's name (see Hog.Joystick), and quit when the game ends, by
+-- Hog.quit or by its window being closed: the place to save what it keeps.
 data Callbacks = Callbacks
   { load :: IO ()
   , update :: Double -> IO ()
@@ -46,6 +47,7 @@ data Callbacks = Callbacks
   , wheelmoved :: Double -> Double -> IO ()
   , gamepadpressed :: Int -> String -> IO ()
   , gamepadreleased :: Int -> String -> IO ()
+  , quit :: IO ()
   }
 
 -- Callbacks that do nothing, to update with the ones a game needs.
@@ -62,6 +64,7 @@ callbacks =
     , wheelmoved = \_ _ -> pure ()
     , gamepadpressed = \_ _ -> pure ()
     , gamepadreleased = \_ _ -> pure ()
+    , quit = pure ()
     }
 
 -- Ebitengine calls the callbacks one at a time, never at once, so the
@@ -69,13 +72,13 @@ callbacks =
 foreign import go sequential "hog_run" hogRun
   :: String -> String -> Int -> Int -> IO () -> (Double -> IO ()) -> IO () -> (String -> IO ()) -> (String -> IO ())
   -> (Double -> Double -> Int -> IO ()) -> (Double -> Double -> Int -> IO ()) -> (Double -> Double -> IO ())
-  -> (Int -> String -> IO ()) -> (Int -> String -> IO ()) -> IO ()
+  -> (Int -> String -> IO ()) -> (Int -> String -> IO ()) -> IO () -> IO ()
 
 -- Opens the window and runs the game until it quits or the window is closed.
 run :: Config -> Callbacks -> IO ()
 run c cb =
   hogRun c.title (if c.identity == "" then c.title else c.identity) c.width c.height cb.load cb.update cb.draw
-    cb.keypressed cb.keyreleased cb.mousepressed cb.mousereleased cb.wheelmoved cb.gamepadpressed cb.gamepadreleased
+    cb.keypressed cb.keyreleased cb.mousepressed cb.mousereleased cb.wheelmoved cb.gamepadpressed cb.gamepadreleased cb.quit
 
 -- Closes the window after this step.
 foreign import go "hog_quit" quit :: IO ()

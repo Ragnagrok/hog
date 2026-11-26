@@ -152,8 +152,8 @@ main = do
               let (hit, g') = click x y g
               writeIORef game g'
               when hit (Audio.play a.pop)))
-      , keypressed = \key -> when (key == "escape") (do
+      , keypressed = \key -> when (key == "escape") Hog.quit
+      , quit = do
           g <- readIORef game
           Filesystem.write "best" (show (max g.best g.score))
-          Hog.quit)
       }

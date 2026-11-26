@@ -105,7 +105,7 @@ func (g *hog_game) Draw(screen *ebiten.Image) {
 func (g *hog_game) Layout(int, int) (int, int) { return g.width, g.height }
 
 // love.run: load, then the window until the game quits or it is closed.
-func hog_run(title, identity string, width, height int, load func(), update func(float64), draw func(), keypressed func(string), keyreleased func(string), mousepressed func(float64, float64, int), mousereleased func(float64, float64, int), wheelmoved func(float64, float64), padpressed func(int, string), padreleased func(int, string)) {
+func hog_run(title, identity string, width, height int, load func(), update func(float64), draw func(), keypressed func(string), keyreleased func(string), mousepressed func(float64, float64, int), mousereleased func(float64, float64, int), wheelmoved func(float64, float64), padpressed func(int, string), padreleased func(int, string), quit func()) {
 	hog_identity = identity
 	load()
 	ebiten.SetWindowTitle(title)
@@ -115,6 +115,8 @@ func hog_run(title, identity string, width, height int, load func(), update func
 	if err := ebiten.RunGame(g); err != nil {
 		panic(err.Error())
 	}
+	// the game quit, or its window was closed
+	quit()
 }
 
 func hog_quit() { hog_quitting = true }
