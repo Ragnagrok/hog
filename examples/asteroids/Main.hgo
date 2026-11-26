@@ -293,7 +293,7 @@ readControls = do
   r <- either2 (key "right") (pad "dpright")
   t <- either2 (key "up") (either2 (pad "rightshoulder") (pad "b"))
   f <- either2 (key "space") (pad "a")
-  pure Controls {left = l || stick < negate 0.4, right = r || stick > 0.4, thrust = t, fire = f}
+  pure Controls {left = l || stick < -0.4, right = r || stick > 0.4, thrust = t, fire = f}
 
 loadBest :: IO Int
 loadBest = do
