@@ -16,7 +16,16 @@
 -- Hog.Filesystem keeps files between runs. Update runs sixty times
 -- a second, with the seconds since the last as dt, always 1/60: a fixed
 -- step, so a game runs the same on every machine.
+--
+-- A callback that fails (error, a division by zero, a file newImage cannot
+-- read) ends the game, as LÖVE's love.errorhandler does: Hög says why on
+-- standard error and in the window, runs no callback again, not even quit,
+-- and when Escape is pressed or the window is closed, run exits with
+-- status 1, after the cleanups (finally, bracket) around it.
 module Hog (Config (..), Callbacks (..), config, callbacks, run, quit) where
+
+import Control.Exception (try)
+import System.Exit (ExitCode (..), exitWith)
 
 -- The window: its title and its size in pixels, which is also the size of
 -- what draw draws on; and the name of the directory the game saves its
@@ -68,17 +77,41 @@ callbacks =
     }
 
 -- Ebitengine calls the callbacks one at a time, never at once, so the
--- program keeps Hago's runtime for one goroutine.
+-- program keeps Hago's runtime for one goroutine. Whether one failed.
 foreign import go sequential "hog_run" hogRun
   :: String -> String -> Int -> Int -> IO () -> (Double -> IO ()) -> IO () -> (String -> IO ()) -> (String -> IO ())
   -> (Double -> Double -> Int -> IO ()) -> (Double -> Double -> Int -> IO ()) -> (Double -> Double -> IO ())
-  -> (Int -> String -> IO ()) -> (Int -> String -> IO ()) -> IO () -> IO ()
+  -> (Int -> String -> IO ()) -> (Int -> String -> IO ()) -> IO () -> IO Bool
 
--- Opens the window and runs the game until it quits or the window is closed.
+-- Opens the window and runs the game until it quits or the window is
+-- closed; if a callback failed, exits with status 1 once the window has
+-- shown why.
 run :: Config -> Callbacks -> IO ()
-run c cb =
-  hogRun c.title (if c.identity == "" then c.title else c.identity) c.width c.height cb.load cb.update cb.draw
-    cb.keypressed cb.keyreleased cb.mousepressed cb.mousereleased cb.wheelmoved cb.gamepadpressed cb.gamepadreleased cb.quit
+run c cb = do
+  failed <- hogRun c.title (if c.identity == "" then c.title else c.identity) c.width c.height
+    (guarded cb.load) (\dt -> guarded (cb.update dt)) (guarded cb.draw)
+    (\k -> guarded (cb.keypressed k)) (\k -> guarded (cb.keyreleased k))
+    (\x y b -> guarded (cb.mousepressed x y b)) (\x y b -> guarded (cb.mousereleased x y b))
+    (\dx dy -> guarded (cb.wheelmoved dx dy))
+    (\p b -> guarded (cb.gamepadpressed p b)) (\p b -> guarded (cb.gamepadreleased p b))
+    (guarded cb.quit)
+  when failed (exitWith (ExitFailure 1))
+
+-- A callback inside a try, one call at a time (a try around a loop would
+-- grow the stack): if it fails, hogFail says why and the game is over, and
+-- once it is, no callback runs.
+guarded :: Lazy (IO ()) -> IO ()
+guarded action = do
+  failed <- hogHasFailed
+  unless failed (do
+    r <- try action
+    case r of
+      Left msg -> hogFail msg
+      Right () -> pure ())
+
+foreign import go "hog_fail" hogFail :: String -> IO ()
+
+foreign import go "hog_hasFailed" hogHasFailed :: IO Bool
 
 -- Closes the window after this step.
 foreign import go "hog_quit" quit :: IO ()

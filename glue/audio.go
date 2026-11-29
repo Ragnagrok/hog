@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2/audio"
@@ -18,6 +19,10 @@ import (
 const hog_sampleRate = 44100
 
 var hog_audio *audio.Context
+
+// The players that may be playing, for hog_stopAll: those that ended are
+// let go at each play.
+var hog_players []*audio.Player
 
 type hog_Source struct {
 	pcm     []byte
@@ -67,6 +72,15 @@ func hog_play(s *hog_Source) {
 	}
 	s.player.SetVolume(s.volume)
 	s.player.Play()
+	hog_players = slices.DeleteFunc(hog_players, func(p *audio.Player) bool { return !p.IsPlaying() })
+	hog_players = append(hog_players, s.player)
+}
+
+// Every sound stops: the game failed.
+func hog_stopAll() {
+	for _, p := range hog_players {
+		p.Pause()
+	}
 }
 
 func hog_stop(s *hog_Source) {

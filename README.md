@@ -44,7 +44,7 @@ module proxy. On Linux, Ebitengine needs the X11 and OpenGL development librarie
 
 | Module | LÖVE's | What |
 |---|---|---|
-| `Hog` | `love.run`, `love.event.quit` | `run`, `Config` (title, width, height), `Callbacks`, `quit` |
+| `Hog` | `love.run`, `love.event.quit`, `love.errorhandler` | `run`, `Config` (title, width, height), `Callbacks`, `quit`, and a screen that says why a callback failed |
 | `Hog.Graphics` | `love.graphics` | colours (`setColor`, `setBackgroundColor`); shapes (`rectangle`, `circle`, `line`, `polygon`); images from PNG or JPEG files (`newImage`, `newQuad` for a frame of a sheet, `draw` turned, scaled and tinted, `drawAt`); fonts (`newFont` from a TrueType file, `defaultFont`, Go's own, `setFont`, `textWidth`); text (`print`, `printf` broken into lines and aligned in a width); a camera (`push`, `pop`, `translate`, `scale`, `rotate`, `origin`) |
 | `Hog.Keyboard` | `love.keyboard` | `isDown`, with LÖVE's key names (`"a"`, `"space"`, `"return"`, `"up"`, `"lshift"`) |
 | `Hog.Mouse` | `love.mouse` | `getPosition`, `getX`, `getY`, `isDown` (1 left, 2 right, 3 middle) |
@@ -61,6 +61,15 @@ module proxy. On Linux, Ebitengine needs the X11 and OpenGL development librarie
   there.
 - **Saved files** go to `~/.local/share/hog/IDENTITY` (the `identity` of the `Config`, its title
   unless it says otherwise), from when `run` starts: read them in `load`.
+- **A failure** in a callback (`error`, a division by zero, an image `newImage` cannot read)
+  does not make the window vanish, as in LÖVE: Hög prints `error:` and the reason on standard
+  error, stops the sounds, shows the reason in the window, and runs no callback again, not even
+  `quit`. Escape or closing the window ends the program with status 1.
+- **The end.** `Hog.quit` and closing the window run `quit` while the window is still open (if
+  it fails, the window says why), and then `Hog.run` returns, so the cleanups around it
+  (`finally` and `bracket`, from `Control.Exception`) run, after a failure too. `exitWith` in a
+  callback ends the program at once, after the cleanups inside that callback but without `quit`
+  or those around `Hog.run`: `Hog.quit` is the way to end a game.
 - **Not yet:** shaders, canvases (drawing into an image), joysticks without a gamepad layout, and
   the clipboard.
 
@@ -85,7 +94,8 @@ Two environment variables let a game run without anyone at the keyboard:
 `HOG_PRESS=10:space,90:escape` gives `keypressed` those keys at those updates (and
 `90:click@364x392` clicks the left button there), `HOG_HOLD=1-40:e` holds a key from update 1 to
 40 for `Hog.Keyboard.isDown`, and `HOG_SCREENSHOT=50:shot.png` saves what is
-drawn at update 50 as a PNG and quits. With `HAGO_RANDOM_SEED` set, Hago's random numbers are
+drawn at update 50 as a PNG and quits (the error screen too, if a callback has failed by then;
+the program then exits with status 1). With `HAGO_RANDOM_SEED` set, Hago's random numbers are
 the same on every run, so a test can know where things are.
 
 ```sh
@@ -98,6 +108,10 @@ cd examples/targets && HAGO_RANDOM_SEED=7 HOG_PRESS=90:click@364x392 HOG_SCREENS
   concurrent runtime, since Go may call it from any goroutine; Ebitengine calls the callbacks one
   at a time, so `Hog.run` is declared `foreign import go sequential`, and a game keeps the runtime
   for one goroutine, whose thunks take no lock (the race detector finds nothing in the examples).
+- **`try` around each callback.** A failure in a function handed to Go ends the program, so
+  `Hog.run` gives Go each callback inside a `try` (`Control.Exception`), one call at a time; the
+  error screen is drawn by the glue, and `Hog.run` ends a failed game with `exitWith`, from
+  the main thread, so that the cleanups around it run.
 - **A search path for modules:** `hago -i lib` finds Hög's, next to the game's. A Go module the
   program uses (Ebitengine) needs a `go.mod`: `hago run` would use one above the program, but
   Hög's glue is Go of package `main`, which has to sit next to `main.go`, so `hog` builds it
