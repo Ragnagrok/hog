@@ -68,8 +68,8 @@ module proxy. On Linux, Ebitengine needs the X11 and OpenGL development librarie
 - **The end.** `Hog.quit` and closing the window run `quit` while the window is still open (if
   it fails, the window says why), and then `Hog.run` returns, so the cleanups around it
   (`finally` and `bracket`, from `Control.Exception`) run, after a failure too. `exitWith` in a
-  callback ends the program at once, after the cleanups inside that callback but without `quit`
-  or those around `Hog.run`: `Hog.quit` is the way to end a game.
+  callback ends the program with its status after the cleanups inside that callback and those
+  around `Hog.run`, but without `quit`: `Hog.quit` is the way to end a game.
 - **Not yet:** shaders, canvases (drawing into an image), joysticks without a gamepad layout, and
   the clipboard.
 
@@ -108,10 +108,15 @@ cd examples/targets && HAGO_RANDOM_SEED=7 HOG_PRESS=90:click@364x392 HOG_SCREENS
   concurrent runtime, since Go may call it from any goroutine; Ebitengine calls the callbacks one
   at a time, so `Hog.run` is declared `foreign import go sequential`, and a game keeps the runtime
   for one goroutine, whose thunks take no lock (the race detector finds nothing in the examples).
-- **`try` around each callback.** A failure in a function handed to Go ends the program, so
-  `Hog.run` gives Go each callback inside a `try` (`Control.Exception`), one call at a time; the
-  error screen is drawn by the glue, and `Hog.run` ends a failed game with `exitWith`, from
-  the main thread, so that the cleanups around it run.
+- **`try` around each callback.** `Hog.run` gives Go each callback inside a `try`
+  (`Control.Exception`), one call at a time; the error screen is drawn by the glue, and
+  `Hog.run` ends a failed game with `exitWith`, from the main thread, so that the cleanups
+  around it run.
+- **One goroutine.** Ebitengine runs the game on the goroutine that called `RunGame` (its
+  single thread mode), Hago's main one, since the callbacks run one at a time anyway. So an
+  `exitWith` in a callback goes on, through Ebitengine, to the Hago code around `Hog.run`, as
+  Hago lets a failure or an exit in a function Go calls back do when Hago code is below it on
+  the same goroutine.
 - **A search path for modules:** `hago -i lib` finds Hög's, next to the game's. A Go module the
   program uses (Ebitengine) needs a `go.mod`: `hago run` would use one above the program, but
   Hög's glue is Go of package `main`, which has to sit next to `main.go`, so `hog` builds it

@@ -147,7 +147,11 @@ func hog_run(title, identity string, width, height int, load func(), update func
 	g := &hog_game{width: width, height: height, update: update, draw: draw, keypressed: keypressed, keyreleased: keyreleased,
 		mousepressed: mousepressed, mousereleased: mousereleased, wheelmoved: wheelmoved, padpressed: padpressed, padreleased: padreleased,
 		quit: quit}
-	if err := ebiten.RunGame(g); err != nil {
+	// The game runs on this goroutine (Ebitengine's single thread mode), the
+	// one Hago called hog_run on: the callbacks run one at a time anyway, and
+	// so an exitWith or a failure in one goes on to the Hago code around
+	// Hog.run, whose cleanups run.
+	if err := ebiten.RunGameWithOptions(g, &ebiten.RunGameOptions{SingleThread: true}); err != nil {
 		panic(err.Error())
 	}
 	return hog_failed
