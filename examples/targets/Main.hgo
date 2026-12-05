@@ -26,10 +26,10 @@ data Game = Game
   { targets :: [Target]
   , bursts :: [Burst]
   , score :: Int
-  , clock :: Double      -- seconds left in the round
-  , nextIn :: Double     -- seconds until the next target
+  , clock :: Double  -- seconds left in the round
+  , nextIn :: Double -- seconds until the next target
   , gen :: StdGen
-  , best :: Int          -- the best score of every round played here
+  , best :: Int -- the best score of every round played here
   }
 
 screenW, screenH, roundLength, maxRadius, burstTime :: Double

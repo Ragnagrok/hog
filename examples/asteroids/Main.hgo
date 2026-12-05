@@ -22,7 +22,7 @@ import System.Random
 
 -- The world -----------------------------------------------------------------------------
 
-data Ship = Ship {x, y, dx, dy, angle, safe :: Double}   -- safe: seconds it cannot be hit
+data Ship = Ship {x, y, dx, dy, angle, safe :: Double} -- safe: seconds it cannot be hit
 
 data Rock = Rock {x, y, dx, dy, angle, spin :: Double, size :: Int, shape :: [Double]}
 
@@ -35,13 +35,13 @@ data Screen = Title | Playing | Paused | Over
 data Game = Game
   { screen :: Screen
   , ship :: Ship
-  , alive :: Bool          -- the ship is on the screen; if not, it comes back at respawn 0
+  , alive :: Bool -- the ship is on the screen; if not, it comes back at respawn 0
   , respawn :: Double
   , rocks :: [Rock]
   , bullets :: [Bullet]
   , particles :: [Particle]
   , score, lives, level, best :: Int
-  , cooldown :: Double      -- seconds until the ship can fire again
+  , cooldown :: Double -- seconds until the ship can fire again
   , thrusting :: Bool
   , gen :: StdGen
   }

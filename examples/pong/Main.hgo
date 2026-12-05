@@ -17,11 +17,11 @@ import Data.IORef
 data Ball = Ball {x, y, dx, dy :: Double}
 
 data Game = Game
-  { left, right :: Double   -- the top of each paddle
+  { left, right :: Double -- the top of each paddle
   , ball :: Ball
   , leftScore, rightScore :: Int
-  , serving :: Bool         -- the ball waits in the middle for space
-  , serveTo :: Double       -- the way it goes when served: 1 right, -1 left
+  , serving :: Bool   -- the ball waits in the middle for space
+  , serveTo :: Double -- the way it goes when served: 1 right, -1 left
   }
 
 -- The keys that move the paddles, held or not.
