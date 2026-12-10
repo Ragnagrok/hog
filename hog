@@ -3,18 +3,23 @@
 #
 #   hog run GAME [ARGS...]      build GAME and run it
 #   hog build GAME [-o FILE]    build GAME into FILE (GAME/GAME-name by default)
+#   hog web GAME [-o DIR]       build GAME as a web page into DIR (GAME/web by default)
+#   hog serve GAME [PORT]       build that page and serve it on localhost (8080 by default)
 #
 # GAME is a directory with Main.hgo and the modules it imports. hago compiles
 # them, finding Hög's modules in lib/ (-i), into GAME/.hog/go/main.go, which
 # Go builds there with Hög's glue (glue/) and Ebitengine into GAME/.hog/game.
+# build and web put the game's other files (images, sounds) in the binary.
 # HAGO is the Hago compiler, hago on the PATH by default.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 HAGO=${HAGO:-hago}
-usage() { sed -n '4,5p' "$0" | sed 's/^# *//' >&2; exit 2; }
+usage() { sed -n '4,7p' "$0" | sed 's/^# *//' >&2; exit 2; }
 [ $# -ge 2 ] || usage
 cmd=$1
+case $cmd in run | build | web | serve) ;; *) usage ;; esac
 game=$(cd "$2" && pwd)
+name=$(basename "$game")
 shift 2
 [ -f "$game/Main.hgo" ] || { echo "hog: $game has no Main.hgo" >&2; exit 1; }
 build=$game/.hog
@@ -22,14 +27,63 @@ rm -rf "$build/src" "$build/go"
 mkdir -p "$build/go"
 "$HAGO" build -i "$here/lib" "$game/Main.hgo" -o "$build/go/main.go" >/dev/null
 cp "$here"/glue/*.go "$here/glue/go.mod" "$here/glue/go.sum" "$build/go/"
-(cd "$build/go" && go build -o ../game .)
+
+# The game's files, but its source, what is hidden and what hog makes.
+embed() {
+  mkdir -p "$build/go/assets"
+  (cd "$game" && find . -name '.?*' -prune -o -path ./web -prune -o -path "./$name" -prune -o -type f ! -name '*.hgo' -print |
+    while IFS= read -r f; do
+      mkdir -p "$build/go/assets/$(dirname "$f")"
+      cp "$f" "$build/go/assets/$f"
+    done)
+  # an empty directory cannot be embedded
+  echo "The files of $name." >"$build/go/assets/.hog"
+  cat >"$build/go/embed.go" <<'END'
+package main
+
+import "embed"
+
+//go:embed all:assets
+var hog_assets embed.FS
+
+func init() { hog_embedded = hog_assets }
+END
+}
+
+# The page, into the directory given.
+web() {
+  embed
+  mkdir -p "$1"
+  (cd "$build/go" && GOOS=js GOARCH=wasm go build -ldflags "-s -w" -o "$1/game.wasm" .)
+  cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$1/"
+  sed "s/HOG_TITLE/$name/" "$here/web/index.html" >"$1/index.html"
+}
+
+# What -o says, from where hog was called, or what it is by default.
+out() {
+  if [ $# -ge 3 ] && [ "$2" = "-o" ]; then
+    case $3 in /*) echo "$3" ;; *) echo "$PWD/$3" ;; esac
+  else
+    echo "$1"
+  fi
+}
+
 case $cmd in
   # from the game's directory, where its images and sounds are
-  run) cd "$game" && exec "$build/game" "$@" ;;
+  run)
+    (cd "$build/go" && go build -o ../game .)
+    cd "$game" && exec "$build/game" "$@" ;;
   build)
-    out=$game/$(basename "$game")
-    [ $# -ge 2 ] && [ "$1" = "-o" ] && out=$2
-    cp "$build/game" "$out"
-    echo "$out" ;;
-  *) usage ;;
+    to=$(out "$game/$name" "$@")
+    embed
+    (cd "$build/go" && go build -o ../game .)
+    cp "$build/game" "$to"
+    echo "$to" ;;
+  web)
+    to=$(out "$game/web" "$@")
+    web "$to"
+    echo "$to" ;;
+  serve)
+    web "$game/web"
+    cd "$here/tools" && exec go run serve.go "$game/web" "${1:-8080}" ;;
 esac

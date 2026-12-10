@@ -7,9 +7,8 @@ import (
 	"image"
 	"image/color"
 	_ "image/jpeg"
-	"image/png"
+	_ "image/png"
 	"math"
-	"os"
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -47,6 +46,7 @@ func hog_beginFrame(screen *ebiten.Image) {
 	hog_screen = screen
 	hog_t.Reset()
 	hog_stack = hog_stack[:0]
+	hog_shader = nil
 	screen.Fill(hog_background)
 }
 
@@ -64,6 +64,10 @@ func hog_setBackgroundColor(r, g, b, a float64) { hog_background = hog_rgba(r, g
 
 func hog_rectangle(fill bool, x, y, w, h float64) {
 	if hog_screen == nil {
+		return
+	}
+	if fill && hog_shader != nil {
+		hog_shadeRectangle(x, y, w, h)
 		return
 	}
 	if hog_turned() {
@@ -181,12 +185,11 @@ func hog_origin() { hog_t.Reset() }
 type hog_Image struct{ img *ebiten.Image }
 
 func hog_newImage(path string) *hog_Image {
-	f, err := os.Open(path)
+	b, err := hog_readAsset(path)
 	if err != nil {
 		panic("Hog.Graphics.newImage: " + err.Error())
 	}
-	defer f.Close()
-	img, err := png.Decode(f)
+	img, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
 		panic("Hog.Graphics.newImage: " + path + ": " + err.Error())
 	}
@@ -208,12 +211,21 @@ func hog_draw(i *hog_Image, x, y, r, sx, sy, ox, oy float64) {
 	if hog_screen == nil {
 		return
 	}
+	if i.img == hog_screen {
+		panic("Hog.Graphics.draw: a canvas cannot be drawn on itself")
+	}
+	var place ebiten.GeoM
+	place.Translate(-ox, -oy)
+	place.Scale(sx, sy)
+	place.Rotate(r)
+	place.Translate(x, y)
+	place.Concat(hog_t)
+	if hog_shader != nil {
+		hog_shadeImage(i, place)
+		return
+	}
 	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(-ox, -oy)
-	op.GeoM.Scale(sx, sy)
-	op.GeoM.Rotate(r)
-	op.GeoM.Translate(x, y)
-	op.GeoM.Concat(hog_t)
+	op.GeoM = place
 	op.ColorScale = hog_scale()
 	op.Filter = ebiten.FilterNearest
 	hog_screen.DrawImage(i.img, op)
@@ -236,7 +248,7 @@ func hog_defaultFont(size float64) *hog_Font {
 }
 
 func hog_newFont(path string, size float64) *hog_Font {
-	b, err := os.ReadFile(path)
+	b, err := hog_readAsset(path)
 	if err != nil {
 		panic("Hog.Graphics.newFont: " + err.Error())
 	}

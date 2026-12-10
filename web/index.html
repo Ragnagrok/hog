@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HOG_TITLE</title>
+<link rel="icon" href="data:,">
+<style>
+html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 16px system-ui, sans-serif; }
+#say { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; }
+</style>
+</head>
+<body>
+<div id="say">Loading…</div>
+<script src="wasm_exec.js"></script>
+<script>
+const say = document.getElementById("say");
+const show = (text) => { say.textContent = text; say.style.display = "grid"; document.body.append(say); };
+(async () => {
+  const go = new Go();
+  // the variables that test a game, from the page's address: ?HOG_PRESS=10:space
+  for (const [k, v] of new URLSearchParams(location.search))
+    if (["HOG_PRESS", "HOG_HOLD", "HAGO_RANDOM_SEED"].includes(k)) go.env[k] = v;
+  let status = 0;
+  const exit = go.exit;
+  go.exit = (code) => { status = code; exit(code); };
+  const bytes = await (await fetch("game.wasm")).arrayBuffer();
+  const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
+  say.style.display = "none";
+  await go.run(instance);
+  // what the page still tells the game, which is over
+  go._resume = () => {};
+  for (const c of document.querySelectorAll("canvas")) c.remove();
+  show(status === 0 ? "The end. Reload the page to play again." : "The game failed: the browser's console says why.");
+})().catch((e) => { console.error(e); show("The game could not start: " + e.message); });
+</script>
+</body>
+</html>

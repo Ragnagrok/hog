@@ -4,12 +4,14 @@
 -- blue and alpha from 0 to 1. Meant to be imported qualified: import
 -- qualified Hog.Graphics as Graphics.
 module Hog.Graphics
-  ( DrawMode (..), Align (..), Image, Font, Placement (..)
+  ( DrawMode (..), Align (..), Image, Font, Shader, Placement (..)
   , setColor, setBackgroundColor
   , rectangle, circle, line, polygon
   , newImage, newQuad, imageWidth, imageHeight, draw, at, drawAt
   , newFont, defaultFont, setFont, textWidth, textHeight, print, printf
   , push, pop, translate, scale, rotate, origin
+  , newCanvas, renderTo, clear
+  , newShader, newShaderFrom, setShader, noShader, send, sendImage
   ) where
 
 import Prelude hiding (print)
@@ -23,6 +25,8 @@ data Align = AlignLeft | AlignCenter | AlignRight
 foreign import go type "*hog_Image" Image
 
 foreign import go type "*hog_Font" Font
+
+foreign import go type "*hog_Shader" Shader
 
 -- Colours ------------------------------------------------------------------------------
 
@@ -141,3 +145,54 @@ foreign import go "hog_pop" pop :: IO ()
 
 -- No transform at all.
 foreign import go "hog_origin" origin :: IO ()
+
+-- Canvases -----------------------------------------------------------------------------
+
+-- An image to draw on, of a width and a height, clear at first: renderTo
+-- draws on it, and it is drawn as any other image. What is on it stays from
+-- one frame to the next.
+foreign import go "hog_newCanvas" newCanvas :: Int -> Int -> IO Image
+
+-- What the action draws goes to the canvas and not to the window, from its
+-- top left corner, with no transform or shader; those there were are back
+-- after. Works outside the draw callback too, as in load.
+renderTo :: Image -> IO a -> IO a
+renderTo canvas action = do
+  hogBeginCanvas canvas
+  x <- action
+  hogEndCanvas
+  pure x
+
+foreign import go "hog_beginCanvas" hogBeginCanvas :: Image -> IO ()
+
+foreign import go "hog_endCanvas" hogEndCanvas :: IO ()
+
+-- The whole canvas, or window, in a colour: clear 0 0 0 0 empties a canvas.
+foreign import go "hog_clear" clear :: Double -> Double -> Double -> Double -> IO ()
+
+-- Shaders ------------------------------------------------------------------------------
+
+-- A shader from a file, in Kage, Ebitengine's language for them, which looks
+-- like Go (https://ebitengine.org/en/documents/shader.html), in pixels: its
+-- first line is //kage:unit pixels.
+foreign import go "hog_newShader" newShader :: String -> IO Shader
+
+-- The same, from its text.
+foreign import go "hog_newShaderFrom" newShaderFrom :: String -> IO Shader
+
+-- Images and filled rectangles are drawn through the shader from now on,
+-- until noShader or the end of the frame: each pixel is what its Fragment
+-- gives for it, whose last argument is the colour set. For other shapes and
+-- text, draw them on a canvas, and the canvas through the shader.
+foreign import go "hog_setShader" setShader :: Shader -> IO ()
+
+foreign import go "hog_noShader" noShader :: IO ()
+
+-- Gives a value to a variable of the shader (var Time float, var Center
+-- vec2): as many numbers as it has, one for a float, two for a vec2. Not
+-- for variables of integers.
+foreign import go "hog_send" send :: Shader -> String -> [Double] -> IO ()
+
+-- Gives the shader another image, 1, 2 or 3, to read with imageSrc1At and
+-- so on (0 is the image drawn): as big as what is drawn.
+foreign import go "hog_sendImage" sendImage :: Shader -> Int -> Image -> IO ()

@@ -1,0 +1,95 @@
+-- Canvases and shaders. A dark town is drawn on a canvas once; each frame the
+-- lights are drawn on another, whose trails fade slowly; a shader shows the
+-- town by those lights on a third, and another shader shows that one as an
+-- old television would. The mouse carries a lamp, a click makes a ripple,
+-- and space turns the television off and on.
+module Main where
+
+import Control.Monad (forM_)
+import Data.IORef
+import qualified Hog
+import Hog (Callbacks (..), Config (..))
+import qualified Hog.Graphics as Graphics
+import Hog.Graphics (DrawMode (..))
+import qualified Hog.Mouse as Mouse
+
+data Art = Art
+  { town, lights, scene :: Graphics.Image
+  , byLight, television :: Graphics.Shader
+  }
+
+data World = World {time :: Double, click :: (Double, Double, Double), on :: Bool}
+
+main :: IO ()
+main = do
+  art <- newIORef Nothing
+  world <- newIORef World {time = 0, click = (0, 0, -10), on = True}
+  Hog.run Hog.config {title = "Lights"} Hog.callbacks
+    { load = loadArt >>= writeIORef art . Just
+    , update = \dt -> modifyIORef world (\w -> w {time = w.time + dt})
+    , draw = do
+        a <- readIORef art
+        w <- readIORef world
+        mapM_ (paint w) a
+    , mousepressed = \x y _ -> modifyIORef world (\w -> w {click = (x, y, w.time)})
+    , keypressed = \key -> case key of
+        "space" -> modifyIORef world (\w -> w {on = not w.on})
+        "escape" -> Hog.quit
+        _ -> pure ()
+    }
+
+loadArt :: IO Art
+loadArt = do
+  town <- Graphics.newCanvas 800 600
+  Graphics.renderTo town drawTown
+  lights <- Graphics.newCanvas 800 600
+  scene <- Graphics.newCanvas 800 600
+  byLight <- Graphics.newShader "light.kage"
+  Graphics.sendImage byLight 1 lights
+  television <- Graphics.newShader "ripple.kage"
+  pure Art {town, lights, scene, byLight, television}
+
+drawTown :: IO ()
+drawTown = do
+  Graphics.clear 0.35 0.4 0.6 1
+  forM_ [0 .. 9] (\i -> do
+    let x = fromIntegral i * 80
+        h = fromIntegral (150 + (i * 97) `mod` 230)
+        shade = 0.5 + fromIntegral ((i * 37) `mod` 40) / 100
+    Graphics.setColor shade (shade * 0.8) (shade * 0.7) 1
+    Graphics.rectangle Fill (x + 4) (560 - h) 72 h
+    Graphics.setColor 1 0.9 0.5 1
+    forM_ [(wx, wy) | wx <- [0 .. 2], wy <- [0 .. floor (h / 40) - 2]] (\(wx, wy) ->
+      Graphics.rectangle Fill (x + 14 + fromIntegral (wx * 20)) (572 - h + fromIntegral (wy * 40)) 12 18))
+  Graphics.setColor 0.4 0.45 0.4 1
+  Graphics.rectangle Fill 0 560 800 40
+  Graphics.setColor 1 1 1 1
+
+paint :: World -> Art -> IO ()
+paint w a = do
+  mx <- Mouse.getX
+  my <- Mouse.getY
+  Graphics.renderTo a.lights (do
+    Graphics.setColor 0 0 0 0.12
+    Graphics.rectangle Fill 0 0 800 600
+    lamp mx my (1, 0.95, 0.8)
+    forM_ [0, 1, 2] (\i -> do
+      let t = w.time * 0.7 + i * 2.1
+      lamp (400 + 330 * cos t) (330 + 150 * sin (t * 1.7)) (0.3 + 0.35 * i, 0.5, 1 - 0.4 * i)))
+  Graphics.setColor 1 1 1 1
+  Graphics.renderTo a.scene (do
+    Graphics.setShader a.byLight
+    Graphics.drawAt a.town 0 0)
+  let (cx, cy, ct) = w.click
+  Graphics.send a.television "Time" [w.time]
+  Graphics.send a.television "Click" [cx, cy, ct]
+  if w.on then Graphics.setShader a.television else Graphics.noShader
+  Graphics.drawAt a.scene 0 0
+  Graphics.noShader
+  Graphics.print "click: a ripple   space: the television" 12 574
+
+-- A light: circles one over another, brighter towards the middle.
+lamp :: Double -> Double -> (Double, Double, Double) -> IO ()
+lamp x y (r, g, b) = forM_ [1 .. 12] (\i -> do
+  Graphics.setColor r g b 0.06
+  Graphics.circle Fill x y (fromIntegral (130 - i * 10)))

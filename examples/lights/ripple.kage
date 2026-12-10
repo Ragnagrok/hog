@@ -1,0 +1,34 @@
+//kage:unit pixels
+
+package main
+
+// The old television the scene is seen on, with a ripple where the mouse
+// was clicked last.
+
+var Time float
+var Click vec3 // where, and when
+
+func Fragment(dst vec4, src vec2, color vec4) vec4 {
+	origin := imageSrc0Origin()
+	size := imageSrc0Size()
+	p := src - origin
+
+	// a ring that grows from the click and fades
+	age := Time - Click.z
+	away := p - Click.xy
+	d := length(away)
+	ring := exp(-pow((d-age*260)/24, 2)) * max(0, 1-age/1.5)
+	p += away / max(d, 1) * ring * 14
+
+	// red and blue a little apart, more towards the sides
+	apart := (p.x/size.x - 0.5) * 5
+	c := imageSrc0At(origin + p)
+	c.r = imageSrc0At(origin + p + vec2(apart, 0)).r
+	c.b = imageSrc0At(origin + p - vec2(apart, 0)).b
+
+	// lines, and darker corners
+	c.rgb *= 0.88 + 0.12*sin(p.y*3.14159)
+	q := p/size - 0.5
+	c.rgb *= 1 - dot(q, q)*1.1
+	return vec4(c.rgb, 1) * color
+}

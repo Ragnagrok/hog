@@ -32,7 +32,9 @@ main = do
 
 ```sh
 HAGO=path/to/hago ./hog run examples/pong     # build and run
-HAGO=path/to/hago ./hog build examples/pong   # build examples/pong/pong
+HAGO=path/to/hago ./hog build examples/pong   # build examples/pong/pong, one file with its images and sounds
+HAGO=path/to/hago ./hog web examples/pong     # build a web page in examples/pong/web
+HAGO=path/to/hago ./hog serve examples/pong   # build it and serve it on localhost:8080
 ```
 
 A game is a directory with `Main.hgo` and the modules it imports. `hog` compiles them with
@@ -45,7 +47,7 @@ module proxy. On Linux, Ebitengine needs the X11 and OpenGL development librarie
 | Module | LÖVE's | What |
 |---|---|---|
 | `Hog` | `love.run`, `love.event.quit`, `love.errorhandler` | `run`, `Config` (title, width, height), `Callbacks`, `quit`, and a screen that says why a callback failed |
-| `Hog.Graphics` | `love.graphics` | colours (`setColor`, `setBackgroundColor`); shapes (`rectangle`, `circle`, `line`, `polygon`); images from PNG or JPEG files (`newImage`, `newQuad` for a frame of a sheet, `draw` turned, scaled and tinted, `drawAt`); fonts (`newFont` from a TrueType file, `defaultFont`, Go's own, `setFont`, `textWidth`); text (`print`, `printf` broken into lines and aligned in a width); a camera (`push`, `pop`, `translate`, `scale`, `rotate`, `origin`) |
+| `Hog.Graphics` | `love.graphics` | colours (`setColor`, `setBackgroundColor`); shapes (`rectangle`, `circle`, `line`, `polygon`); images from PNG or JPEG files (`newImage`, `newQuad` for a frame of a sheet, `draw` turned, scaled and tinted, `drawAt`); fonts (`newFont` from a TrueType file, `defaultFont`, Go's own, `setFont`, `textWidth`); text (`print`, `printf` broken into lines and aligned in a width); a camera (`push`, `pop`, `translate`, `scale`, `rotate`, `origin`); canvases (`newCanvas`, `renderTo`, `clear`), drawn as images are; shaders in Kage, Ebitengine's language (`newShader`, `newShaderFrom`, `setShader`, `noShader`, `send`, `sendImage`) |
 | `Hog.Keyboard` | `love.keyboard` | `isDown`, with LÖVE's key names (`"a"`, `"space"`, `"return"`, `"up"`, `"lshift"`) |
 | `Hog.Mouse` | `love.mouse` | `getPosition`, `getX`, `getY`, `isDown` (1 left, 2 right, 3 middle) |
 | `Hog.Joystick` | `love.joystick` | gamepads: `getJoystickCount`, `getName`, `isGamepadDown`, `getGamepadAxis`, with LÖVE's names (`"a"`, `"dpup"`, `"leftx"`, `"triggerleft"`) |
@@ -57,8 +59,11 @@ module proxy. On Linux, Ebitengine needs the X11 and OpenGL development librarie
   runs the same on every machine; `draw` runs once per frame the screen shows.
 - **State is the game's.** Keep it in `IORef`s as a Lua game keeps it in globals, or keep one
   value and a pure function from a step to the next, as `examples/pong` does.
-- **Files** (images, fonts, sounds) are read from the game's directory: `hog run` runs the game
-  there.
+- **Files** (images, fonts, shaders, sounds) are read from the game's directory: `hog run` runs
+  the game there. `hog build` and `hog web` put them in the binary, all but the `.hgo` and the
+  hidden ones.
+- **Shaders** apply to images and filled rectangles. For other shapes and text, draw them on a
+  canvas, and the canvas through the shader.
 - **Saved files** go to `~/.local/share/hog/IDENTITY` (the `identity` of the `Config`, its title
   unless it says otherwise), from when `run` starts: read them in `load`.
 - **A failure** in a callback (`error`, a division by zero, an image `newImage` cannot read)
@@ -70,10 +75,22 @@ module proxy. On Linux, Ebitengine needs the X11 and OpenGL development librarie
   (`finally` and `bracket`, from `Control.Exception`) run, after a failure too. `exitWith` in a
   callback ends the program with its status after the cleanups inside that callback and those
   around `Hog.run`, but without `quit`: `Hog.quit` is the way to end a game.
-- **Not yet:** shaders, canvases (drawing into an image), joysticks without a gamepad layout, and
+- **Not yet:** blend modes, integer variables in shaders, joysticks without a gamepad layout, and
   the clipboard.
 
-Four games show it:
+## On the web
+
+`hog web GAME` compiles the game to WebAssembly: a directory with `index.html`, `game.wasm` (21
+MB, 5 MB as servers send it, with gzip) and Go's `wasm_exec.js`, for any server of files. The
+game is the same program, with these differences:
+
+- Saved files are in the page's `localStorage`.
+- Closing the tab does not run `quit`: save when something happens, not only at the end.
+- Browsers play no sound until a key or a click.
+
+## Examples
+
+Four games and a scene show it:
 
 - `examples/pong`: Pong for two players at one keyboard: W and S, the arrows, space to serve.
   With gamepads, the first moves the left paddle and the second the right one.
@@ -88,6 +105,10 @@ Four games show it:
   and the game, giving the next game and the sounds it makes. Its sounds are made by
   `tools/asteroids-assets.go`.
 
+- `examples/lights`: canvases and shaders. A town drawn once on a canvas, lights whose trails
+  fade on another, a shader that shows the one by the other, and a second one that is an old
+  television, with a ripple at each click.
+
 ## Testing a game
 
 Two environment variables let a game run without anyone at the keyboard:
@@ -101,6 +122,9 @@ the same on every run, so a test can know where things are.
 ```sh
 cd examples/targets && HAGO_RANDOM_SEED=7 HOG_PRESS=90:click@364x392 HOG_SCREENSHOT=93:hit.png .hog/game
 ```
+
+On the web, `HOG_PRESS`, `HOG_HOLD` and `HAGO_RANDOM_SEED` come from the page's address:
+`index.html?HOG_PRESS=10:space`.
 
 ## What it asks of Hago
 

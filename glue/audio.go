@@ -6,7 +6,6 @@ package main
 import (
 	"bytes"
 	"io"
-	"os"
 	"slices"
 	"strings"
 
@@ -35,7 +34,7 @@ func hog_newSource(path string) *hog_Source {
 	if hog_audio == nil {
 		hog_audio = audio.NewContext(hog_sampleRate)
 	}
-	b, err := os.ReadFile(path)
+	b, err := hog_readAsset(path)
 	if err != nil {
 		panic("Hog.Audio.newSource: " + err.Error())
 	}

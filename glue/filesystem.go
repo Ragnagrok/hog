@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 // Hog.Filesystem: files a game keeps between runs, as love.filesystem's
@@ -8,8 +10,6 @@ import (
 	"os"
 	"path/filepath"
 )
-
-var hog_identity = "hog"
 
 func hog_saveDirectory() string {
 	base := os.Getenv("XDG_DATA_HOME")
@@ -50,5 +50,3 @@ func hog_exists(name string) bool {
 }
 
 func hog_remove(name string) { _ = os.Remove(hog_savePath(name)) }
-
-func hog_setIdentity(name string) { hog_identity = name }
