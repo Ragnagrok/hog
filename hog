@@ -26,6 +26,10 @@ build=$game/.hog
 rm -rf "$build/src" "$build/go"
 mkdir -p "$build/go"
 "$HAGO" build -i "$here/lib" "$game/Main.hgo" -o "$build/go/main.go" >/dev/null
+# the Go's line directives name each file by its full path; the game's and
+# Hög's own are named from their directories, so that a failure says
+# Main.hgo:12 or Hog.hgo:30 and the program names no directory of this machine
+sed -i.bak -e "s|line $game/|line |g" -e "s|line $here/lib/|line |g" "$build/go/main.go" && rm -f "$build/go/main.go.bak"
 cp "$here"/glue/*.go "$here/glue/go.mod" "$here/glue/go.sum" "$build/go/"
 
 # The game's files, but its source, what is hidden and what hog makes.
@@ -54,7 +58,8 @@ END
 web() {
   embed
   mkdir -p "$1"
-  (cd "$build/go" && GOOS=js GOARCH=wasm go build -ldflags "-s -w" -o "$1/game.wasm" .)
+  # without this machine's paths or a build ID, so that the same game is the same bytes
+  (cd "$build/go" && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w -buildid=" -o "$1/game.wasm" .)
   cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$1/"
   sed "s/HOG_TITLE/$name/" "$here/web/index.html" >"$1/index.html"
 }
