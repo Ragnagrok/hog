@@ -42,6 +42,9 @@ A game is a directory with `Main.hgo` and the modules it imports. `hog` compiles
 that with Hög's glue (`glue/`) and Ebitengine. The first build downloads Ebitengine through Go's
 module proxy. On Linux, Ebitengine needs the X11 and OpenGL development libraries.
 
+`./check.sh` builds every example, as a program and as a web page, and checks the layout of the
+source.
+
 ## What there is
 
 | Module | LÖVE's | What |

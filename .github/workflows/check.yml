@@ -1,0 +1,18 @@
+name: check
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  # every day, with the hago of that day: a change in the compiler may break
+  # what is here. With the one that already passed there is nothing to check
+  schedule:
+    - cron: '17 6 * * *'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: hago
+        uses: Ragnagrok/hago/.github/actions/setup@main
+      - if: github.event_name != 'schedule' || steps.hago.outputs.changed == 'true'
+        run: ./check.sh
