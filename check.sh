@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds every example, as a program and as a web page, and checks that every
-# .hgo file is as hago fmt lays it out. It runs none: they need a screen.
+# Builds every example, as a program and as a web page, runs the tests of those
+# that have some (in files that end in Test.hgo), and checks that every .hgo
+# file is as hago fmt lays it out. It runs none of the games: they need a screen.
 #
 # hago comes from $HAGO, or is built from a clone of Ragnagrok/hago next to
 # this repo, or is the one on the PATH.
@@ -16,6 +17,9 @@ else
 fi
 export HAGO=$hago
 "$hago" fmt --check lib/*.hgo lib/Hog/*.hgo examples/*/*.hgo
+for test in examples/*/*Test.hgo; do
+  "$hago" test -i lib "$test"
+done
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 for game in examples/*/; do

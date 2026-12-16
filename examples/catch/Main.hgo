@@ -1,0 +1,32 @@
+-- Catch the apples: the left and right arrows move the basket, space plays
+-- again, escape quits. Run it with hog run examples/catch.
+--
+-- A first game, with Hog.Play: the game is a value, its rules are pure
+-- functions (Game.hgo), tested without a window (Test.hgo), and here is
+-- what draws it.
+import Hog.Play
+import qualified Hog.Graphics as Graphics
+import Hog.Graphics (Align (..), DrawMode (..))
+import Game
+import System.Random
+
+main :: IO ()
+main = do
+  gen <- newStdGen
+  font <- Graphics.defaultFont 24
+  play config {title = "Catch"} Play
+    { start = newGame gen
+    , update = step
+    , view = draw font
+    }
+
+draw :: Graphics.Font -> Game -> IO ()
+draw font game = do
+  Graphics.setColor 0.9 0.3 0.25 1
+  Graphics.circle Fill game.apple.x game.apple.y 14
+  Graphics.setColor 0.8 0.6 0.35 1
+  Graphics.rectangle Fill (game.basket - 50) 540 100 30
+  Graphics.setColor 1 1 1 1
+  Graphics.setFont font
+  Graphics.print (show game.score) 20 16
+  when game.over (Graphics.printf "Game over: press space to play again" 0 270 800 AlignCenter)

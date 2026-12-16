@@ -60,13 +60,34 @@ paint w a = do
   Graphics.print "click: a ripple   space: the television" 12 574
 ```
 
-The state is the game's own: here it is kept in `IORef`s, as a Lua game keeps it in globals. A
-game can also keep one value and a pure function from a step to the next, as `examples/asteroids`
-does: a step is a function of the time, the controls and the game, giving the next game and the
-sounds it makes, and the callbacks only read the keys, play the sounds and draw.
+The state is the game's own: here it is kept in `IORef`s, as a Lua game keeps it in globals.
 
 `update` is always given 1/60 of a second, so a game runs the same on every machine; `draw` runs
 once for each frame the screen shows.
+
+## A game as a value
+
+For those who are starting with functional programming there is another way, Elm's: the game is a
+value, a pure function gives the next one, and another draws it. This is a whole program, a square
+that the right arrow moves:
+
+```haskell
+import Hog.Play
+import qualified Hog.Graphics as Graphics
+import Hog.Graphics (DrawMode (..))
+
+main :: IO ()
+main = play config {title = "Hello"} Play
+  { start = 400
+  , update = \dt controls x -> if elem "right" controls.held then x + 200 * dt else x
+  , view = \x -> Graphics.rectangle Fill x 300 40 40
+  }
+```
+
+`controls` is a value too, with the keys held and pressed, the mouse and the gamepads, so a test
+can play the game without a window. Asteroids, below, is written this way: a step is a function of
+the time, the controls and the game, giving the next game and its effects (a shot's sound, the best
+score saved), which the program then performs.
 
 ## What it can do
 
@@ -120,6 +141,6 @@ Click on a game to give it the keyboard. Escape ends it; reload the page to play
   trails fade, seen through an old television. The mouse carries a lamp, a click makes a ripple,
   space turns the television off and on.
 
-Hög's repository has three more examples: Pong for two players at one keyboard (W and S, the
-arrows, space to serve), Targets (click on the targets before they shrink away), and a camera
-over a world bigger than the window.
+Hög's repository has four more examples: Catch, a first game written as a value, with the tests of
+its rules; Pong for two players at one keyboard (W and S, the arrows, space to serve); Targets
+(click on the targets before they shrink away); and a camera over a world bigger than the window.

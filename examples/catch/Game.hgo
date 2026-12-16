@@ -1,0 +1,48 @@
+-- The rules of Catch: what the game is, how it starts and how a step moves
+-- it. Nothing here draws or reads the keyboard, so Test.hgo can play it.
+module Game (Game (..), Apple (..), newGame, step) where
+
+import Hog.Play
+import System.Random
+
+data Apple = Apple {x, y :: Double} deriving Show
+
+data Game = Game
+  { basket :: Double -- where its middle is
+  , apple :: Apple
+  , score :: Int
+  , over :: Bool
+  , gen :: StdGen -- where the next random number comes from
+  } deriving Show
+
+newGame :: StdGen -> Game
+newGame gen = newApple Game {basket = 400, apple = Apple {x = 0, y = 0}, score = 0, over = False, gen}
+
+-- An apple at the top, somewhere across.
+newApple :: Game -> Game
+newApple game =
+  let (x, gen) = randomR (50, 750) game.gen
+   in game {apple = Apple {x, y = 0}, gen}
+
+step :: Double -> Controls -> Game -> Game
+step dt controls game
+  | not game.over = fall dt (moveBasket dt controls game)
+  | elem "space" controls.pressed = newGame game.gen
+  | otherwise = game
+
+-- By the arrows, and no further than the edges.
+moveBasket :: Double -> Controls -> Game -> Game
+moveBasket dt controls game =
+  let push key = if elem key controls.held then 1 else 0
+      x = game.basket + 600 * dt * (push "right" - push "left")
+   in game {basket = max 50 (min 750 x)}
+
+-- The apple falls, faster with each point. When it is down, it is in the
+-- basket or the game is over.
+fall :: Double -> Game -> Game
+fall dt game
+  | y < 540 = game {apple.y = y}
+  | abs (game.apple.x - game.basket) <= 55 = newApple game {score = game.score + 1}
+  | otherwise = game {over = True}
+  where
+    y = game.apple.y + (200 + 15 * fromIntegral game.score) * dt

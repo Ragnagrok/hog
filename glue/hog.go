@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -203,6 +204,20 @@ func hog_isDown(name string) bool {
 	}
 	k, ok := hog_keys[name]
 	return ok && ebiten.IsKeyPressed(k)
+}
+
+// The names of the keys held, for Hog.Play: those hog_isDown says are.
+func hog_heldKeys() []string {
+	var names []string
+	for _, k := range inpututil.AppendPressedKeys(nil) {
+		names = append(names, hog_keyName(k))
+	}
+	for _, h := range hog_holds {
+		if hog_frame >= h.from && hog_frame <= h.to && !slices.Contains(names, h.key) {
+			names = append(names, h.key)
+		}
+	}
+	return names
 }
 
 // Hog.Timer ----------------------------------------------------------------------------

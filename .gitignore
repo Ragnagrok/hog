@@ -4,4 +4,5 @@ examples/targets/targets
 examples/camera/camera
 examples/asteroids/asteroids
 examples/lights/lights
+examples/catch/catch
 examples/*/web/

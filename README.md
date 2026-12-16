@@ -42,8 +42,40 @@ A game is a directory with `Main.hgo` and the modules it imports. `hog` compiles
 that with Hög's glue (`glue/`) and Ebitengine. The first build downloads Ebitengine through Go's
 module proxy. On Linux, Ebitengine needs the X11 and OpenGL development libraries.
 
-`./check.sh` builds every example, as a program and as a web page, and checks the layout of the
-source.
+`./check.sh` builds every example, as a program and as a web page, runs the tests of the rules of
+those that have them, and checks the layout of the source.
+
+## A game as a value
+
+`Hog.Play` is another way to write a game, in Elm's style, for those who are starting with
+functional programming: the game is a value, a pure function gives the next one, and another
+draws it. There are no `IORef`s and no callbacks:
+
+```haskell
+import Hog.Play
+import qualified Hog.Graphics as Graphics
+import Hog.Graphics (DrawMode (..))
+
+main :: IO ()
+main = play config {title = "Hello"} Play
+  { start = 400
+  , update = \dt controls x -> if elem "right" controls.held then x + 200 * dt else x
+  , view = \x -> Graphics.rectangle Fill x 300 40 40
+  }
+```
+
+- **`controls`** is a value too: the keys `held` and those just `pressed`, by LÖVE's names, the
+  `mouse` and the gamepads (`pads`). So a test calls `update` with the controls it likes,
+  `noControls {held = ["right"]}`, and needs no window: `examples/catch/GameTest.hgo`.
+- **`view`** draws with `Hog.Graphics`. Images, fonts and sounds are loaded in `main` before `play`,
+  and given to it: `view = draw ship`.
+- **Random numbers** come from a `StdGen` (`System.Random`) kept in the game, as `examples/catch`
+  does.
+- **Escape** or closing the window ends it.
+- **Sounds, and anything else a step does,** are for `playWith`: its `update` gives the next game
+  and a list of effects, a type of the game's own, and `perform` says what each one does, as in
+  `examples/asteroids`. There Escape does nothing by itself: an effect runs `Hog.quit`. When the
+  game ends, `playWith` gives it as it was, to save it.
 
 ## What there is
 
@@ -51,6 +83,7 @@ source.
 |---|---|---|
 | `Hog` | `love.run`, `love.event.quit`, `love.errorhandler` | `run`, `Config` (title, width, height), `Callbacks`, `quit`, and a screen that says why a callback failed |
 | `Hog.Graphics` | `love.graphics` | colours (`setColor`, `setBackgroundColor`); shapes (`rectangle`, `circle`, `line`, `polygon`); images from PNG or JPEG files (`newImage`, `newQuad` for a frame of a sheet, `draw` turned, scaled and tinted, `drawAt`); fonts (`newFont` from a TrueType file, `defaultFont`, Go's own, `setFont`, `textWidth`); text (`print`, `printf` broken into lines and aligned in a width); a camera (`push`, `pop`, `translate`, `scale`, `rotate`, `origin`); canvases (`newCanvas`, `renderTo`, `clear`), drawn as images are; shaders in Kage, Ebitengine's language (`newShader`, `newShaderFrom`, `setShader`, `noShader`, `send`, `sendImage`) |
+| `Hog.Play` | | [a game as a value](#a-game-as-a-value): `play`, `playWith`, `Controls` |
 | `Hog.Keyboard` | `love.keyboard` | `isDown`, with LÖVE's key names (`"a"`, `"space"`, `"return"`, `"up"`, `"lshift"`) |
 | `Hog.Mouse` | `love.mouse` | `getPosition`, `getX`, `getY`, `isDown` (1 left, 2 right, 3 middle) |
 | `Hog.Joystick` | `love.joystick` | gamepads: `getJoystickCount`, `getName`, `isGamepadDown`, `getGamepadAxis`, with LÖVE's names (`"a"`, `"dpup"`, `"leftx"`, `"triggerleft"`) |
@@ -61,14 +94,16 @@ source.
 - **A fixed step.** `update` runs sixty times a second and is always given 1/60 as `dt`, so a game
   runs the same on every machine; `draw` runs once per frame the screen shows.
 - **State is the game's.** Keep it in `IORef`s as a Lua game keeps it in globals, or keep one
-  value and a pure function from a step to the next, as `examples/pong` does.
+  value and a pure function from a step to the next, as `examples/pong` does, or let `Hog.Play`
+  keep it.
 - **Files** (images, fonts, shaders, sounds) are read from the game's directory: `hog run` runs
   the game there. `hog build` and `hog web` put them in the binary, all but the `.hgo` and the
   hidden ones.
 - **Shaders** apply to images and filled rectangles. For other shapes and text, draw them on a
   canvas, and the canvas through the shader.
 - **Saved files** go to `~/.local/share/hog/IDENTITY` (the `identity` of the `Config`, its title
-  unless it says otherwise), from when `run` starts: read them in `load`.
+  unless it says otherwise), from when `run` starts: read them in `load`. To read one before
+  `playWith`, call `Filesystem.setIdentity` first.
 - **A failure** in a callback (`error`, a division by zero, an image `newImage` cannot read)
   does not make the window vanish, as in LÖVE: Hög prints `error:` and the reason on standard
   error, stops the sounds, shows the reason in the window, and runs no callback again, not even
@@ -93,8 +128,11 @@ game is the same program, with these differences:
 
 ## Examples
 
-Four games and a scene show it:
+Five games and a scene show it:
 
+- `examples/catch`: a first game, on `Hog.Play`: catch the apples with the left and right arrows.
+  Its rules are in `Game.hgo`, what draws it in `Main.hgo`, and the tests of the rules, with
+  `Test.QuickCheck`, in `GameTest.hgo`.
 - `examples/pong`: Pong for two players at one keyboard: W and S, the arrows, space to serve.
   With gamepads, the first moves the left paddle and the second the right one.
 - `examples/targets`: click on the targets before they shrink away. An image with two frames,
@@ -104,23 +142,30 @@ Four games and a scene show it:
   with Q and E, zoomed with the wheel; a panel of text broken into lines.
 - `examples/asteroids`: Asteroids, with a ship that turns, thrusts and fires, rocks that split,
   particles, sounds (the engine looping while it thrusts), waves, a title, a pause and a game
-  over, the best score kept, and a gamepad. A step is a pure function of the time, the controls
-  and the game, giving the next game and the sounds it makes. Its sounds are made by
-  `tools/asteroids-assets.go`.
-
+  over, the best score kept, and a gamepad. It is on `Hog.Play`: a step is a pure function of the
+  time, the controls and the game, giving the next game and its effects (the sounds, the best
+  score saved, the end). Its sounds are made by `tools/asteroids-assets.go`.
 - `examples/lights`: canvases and shaders. A town drawn once on a canvas, lights whose trails
   fade on another, a shader that shows the one by the other, and a second one that is an old
   television, with a ripple at each click.
 
 ## Testing a game
 
-Two environment variables let a game run without anyone at the keyboard:
+The rules of a game on `Hog.Play` are pure functions, so their tests need no window and no
+Ebitengine: they are properties in a file that ends in `Test.hgo`, which `hago` runs alone.
+
+```sh
+$HAGO test -i lib examples/catch
+```
+
+For the whole game, some environment variables let it run without anyone at the keyboard:
 `HOG_PRESS=10:space,90:escape` gives `keypressed` those keys at those updates (and
 `90:click@364x392` clicks the left button there), `HOG_HOLD=1-40:e` holds a key from update 1 to
-40 for `Hog.Keyboard.isDown`, and `HOG_SCREENSHOT=50:shot.png` saves what is
-drawn at update 50 as a PNG and quits (the error screen too, if a callback has failed by then;
-the program then exits with status 1). With `HAGO_RANDOM_SEED` set, Hago's random numbers are
-the same on every run, so a test can know where things are.
+40 for `Hog.Keyboard.isDown` and for the `held` of `Hog.Play`, and
+`HOG_SCREENSHOT=50:shot.png` saves what is drawn at update 50 as a PNG and quits (the error
+screen too, if a callback has failed by then; the program then exits with status 1). With
+`HAGO_RANDOM_SEED` set, Hago's random numbers are the same on every run, so a test can know where
+things are.
 
 ```sh
 cd examples/targets && HAGO_RANDOM_SEED=7 HOG_PRESS=90:click@364x392 HOG_SCREENSHOT=93:hit.png .hog/game

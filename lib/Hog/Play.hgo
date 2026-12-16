@@ -1,0 +1,179 @@
+-- A game as a value, in Elm's style: how it starts, a pure function that
+-- moves it forward, and a function that draws it. There are no IORefs and
+-- no callbacks: Hög keeps the game, and gives update what was held and
+-- pressed. It is a layer on Hog.run, for a first game, or for one whose
+-- rules are to be tested; LÖVE's style (Hog) stays the main one.
+--
+--   main = play config {title = "Walk"} Play
+--     { start = 400
+--     , update = \dt controls x -> if elem "right" controls.held then x + 200 * dt else x
+--     , view = \x -> Graphics.rectangle Fill x 300 40 40
+--     }
+--
+-- The game is a type of yours, usually a record. Because update is a
+-- function like any other, a test plays the game without a window:
+-- update (1 / 60) noControls {held = ["right"]} game is the next game.
+--
+-- Images, fonts and sounds are loaded in main before play, and given to the
+-- function that draws as its first argument:
+--
+--   main = do
+--     ship <- Graphics.newImage "ship.png"
+--     play config Play {start = newGame, update = step, view = draw ship}
+--
+-- Random numbers come from a generator kept in the game (System.Random):
+-- main takes one with newStdGen, gives it to the first game, and each
+-- number used leaves the next generator in its place.
+module Hog.Play
+  ( play, Play (..), playWith, PlayWith (..)
+  , Controls (..), Mouse (..), Pad (..), noControls, noPad
+  , Config (..), config
+  ) where
+
+import qualified Hog
+import Hog (Callbacks (..), Config (..), config)
+import qualified Hog.Joystick as Joystick
+import qualified Hog.Mouse as HogMouse
+import Control.Monad (filterM)
+import Data.IORef
+import Data.Vector (Vector)
+
+-- The game at the start; the next game, from the seconds since the last
+-- step (always 1/60), the controls and the game; and what draws it, with
+-- Hog.Graphics, on each frame.
+data Play game = Play
+  { start :: game
+  , update :: Double -> Controls -> game -> game
+  , view :: game -> IO ()
+  }
+
+-- Opens the window and plays until Escape is pressed or it is closed.
+play :: Config -> Play game -> IO ()
+play c p = do
+  _ <- playWith c PlayWith
+    { start = p.start
+    , update = \dt controls game -> (p.update dt controls game, [() | elem "escape" controls.pressed])
+    , perform = \_ -> Hog.quit
+    , view = p.view
+    }
+  pure ()
+
+-- A game that also makes things happen: sounds, a file saved, its own end.
+-- Its update stays pure: it gives, with the next game, a list of effects, a
+-- type of the game's own (data Effect = Shoot | Bang | Quit), and perform
+-- says what each one does:
+--
+--   perform = \effect -> case effect of
+--     Shoot -> Audio.play shoot
+--     Bang -> Audio.play bang
+--     Quit -> Hog.quit
+data PlayWith game effect = PlayWith
+  { start :: game
+  , update :: Double -> Controls -> game -> (game, [effect])
+  , perform :: effect -> IO ()
+  , view :: game -> IO ()
+  }
+
+-- Plays until an effect runs Hog.quit or the window is closed (Escape does
+-- nothing of its own here), and gives the game as it was then: to save it,
+-- for one. The effects of a step are performed after it, in order. What
+-- was saved is read before playWith, once Hog.Filesystem.setIdentity has
+-- said whose files they are.
+playWith :: Config -> PlayWith game effect -> IO game
+playWith c p = do
+  game <- newIORef p.start
+  -- what was pressed since the last step, the last first
+  keys <- newIORef []
+  clicks <- newIORef []
+  turned <- newIORef 0
+  buttons <- newIORef []
+  let readControls = do
+        held <- toList <$> hogHeldKeys
+        pressed <- taken keys []
+        mouse <- readMouse
+        n <- Joystick.getJoystickCount
+        pressedNow <- taken buttons []
+        pads <- mapM (\i -> readPad i [b | (j, b) <- pressedNow, j == i]) [1 .. n]
+        pure Controls {held, pressed = reverse pressed, mouse, pads}
+      -- on a click, where it was
+      readMouse = do
+        clicked <- taken clicks []
+        (x, y) <- case clicked of
+           (cx, cy, _) : _ -> pure (cx, cy)
+           [] -> HogMouse.getPosition
+        held <- filterM HogMouse.isDown [1, 2, 3]
+        wheel <- taken turned 0
+        pure Mouse {x, y, held, pressed = reverse [b | (_, _, b) <- clicked], wheel}
+  Hog.run c Hog.callbacks
+    { update = \dt -> do
+        controls <- readControls
+        before <- readIORef game
+        let (after, effects) = p.update dt controls before
+        writeIORef game after
+        mapM_ p.perform effects
+    , draw = readIORef game >>= p.view
+    , keypressed = \key -> modifyIORef keys (key :)
+    , mousepressed = \x y button -> modifyIORef clicks ((x, y, button) :)
+    , wheelmoved = \_ dy -> modifyIORef turned (+ dy)
+    , gamepadpressed = \i button -> modifyIORef buttons ((i, button) :)
+    }
+  readIORef game
+
+-- What is in the reference, which is left with the other value.
+taken :: IORef a -> a -> IO a
+taken ref empty = do
+  x <- readIORef ref
+  writeIORef ref empty
+  pure x
+
+-- The controls ---------------------------------------------------------------------------
+
+-- What a step can ask of the player: the keys held now, and those that went
+-- down since the last step, with LÖVE's names ("a", "1", "space", "return",
+-- "escape", "up", "lshift"); the mouse; and the gamepads connected, the
+-- first one first. A key held moves something, elem "left" controls.held; a
+-- key pressed does something once, elem "space" controls.pressed.
+data Controls = Controls
+  { held, pressed :: [String]
+  , mouse :: Mouse
+  , pads :: [Pad]
+  } deriving (Eq, Show)
+
+-- Where the pointer is, in the window's pixels; the buttons held, and those
+-- that went down since the last step (1 left, 2 right, 3 middle); and how
+-- far the wheel turned since then, 0 if it did not.
+data Mouse = Mouse {x, y :: Double, held, pressed :: [Int], wheel :: Double} deriving (Eq, Show)
+
+-- A gamepad: its buttons held, and those that went down since the last
+-- step, with the names of Hog.Joystick ("a", "dpup", "start"); its sticks,
+-- from -1 to 1 (left and up are negative), near 0 at rest; its triggers,
+-- from 0 to 1.
+data Pad = Pad
+  { held, pressed :: [String]
+  , leftx, lefty, rightx, righty, triggerleft, triggerright :: Double
+  } deriving (Eq, Show)
+
+-- Nothing held or pressed, the mouse at 0, 0 and no gamepad, for tests to
+-- say what is: noControls {held = ["left"]}.
+noControls :: Controls
+noControls = Controls {held = [], pressed = [], mouse = Mouse {x = 0, y = 0, held = [], pressed = [], wheel = 0}, pads = []}
+
+-- A gamepad at rest: noControls {pads = [noPad {leftx = -1}]}.
+noPad :: Pad
+noPad = Pad {held = [], pressed = [], leftx = 0, lefty = 0, rightx = 0, righty = 0, triggerleft = 0, triggerright = 0}
+
+readPad :: Int -> [String] -> IO Pad
+readPad i pressed = do
+  held <- toList <$> hogHeldButtons i
+  let axis = Joystick.getGamepadAxis i
+  leftx <- axis "leftx"
+  lefty <- axis "lefty"
+  rightx <- axis "rightx"
+  righty <- axis "righty"
+  triggerleft <- axis "triggerleft"
+  triggerright <- axis "triggerright"
+  pure Pad {held, pressed, leftx, lefty, rightx, righty, triggerleft, triggerright}
+
+foreign import go "hog_heldKeys" hogHeldKeys :: IO (Vector String)
+
+foreign import go "hog_heldButtons" hogHeldButtons :: Int -> IO (Vector String)

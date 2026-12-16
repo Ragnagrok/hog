@@ -6,6 +6,8 @@ package main
 // button of the four on the right).
 
 import (
+	"slices"
+
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
@@ -61,6 +63,20 @@ func hog_isGamepadDown(n int, button string) bool {
 	id, ok := hog_pad(n)
 	b, known := hog_padButtons[button]
 	return ok && known && ebiten.IsStandardGamepadButtonPressed(id, b)
+}
+
+// The names of the buttons the gamepad has held, in order, for Hog.Play.
+func hog_heldButtons(n int) []string {
+	var names []string
+	if id, ok := hog_pad(n); ok {
+		for name, b := range hog_padButtons {
+			if ebiten.IsStandardGamepadButtonPressed(id, b) {
+				names = append(names, name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // From -1 to 1, 0 at rest; the triggers from 0 to 1.

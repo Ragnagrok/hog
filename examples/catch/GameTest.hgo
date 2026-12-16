@@ -1,0 +1,55 @@
+-- Tests of Catch's rules, with no window: hago test -i lib examples/catch
+module GameTest where
+
+import Game
+import Hog.Play
+import System.Random
+import Test.QuickCheck
+
+-- One step with these keys held.
+holding :: [String] -> Game -> Game
+holding held game = step (1 / 60) noControls {held} game
+
+-- A game at any moment: the basket, the apple and the score anywhere.
+someGame :: Gen Game
+someGame = do
+  seed <- arbitrary
+  basket <- choose (50, 750)
+  x <- choose (50, 750)
+  y <- choose (0, 539)
+  score <- choose (0, 30)
+  pure (newGame (mkStdGen seed)) {basket, apple = Apple {x, y}, score}
+
+someKeys :: Gen [String]
+someKeys = listOf (elements ["left", "right", "up", "space"])
+
+-- Someone who goes after the apple for ten seconds.
+tenSeconds :: Int -> Game
+tenSeconds seed = foldl (\game _ -> holding [towards game] game) (newGame (mkStdGen seed)) [1 .. 600 :: Int]
+  where
+    towards game = if game.apple.x < game.basket then "left" else "right"
+
+staysInTheWindow :: Property
+staysInTheWindow = forAll someGame (\game -> forAll someKeys (\keys ->
+  let after = holding keys game in after.basket >= 50 && after.basket <= 750))
+
+bothArrowsDoNotMove :: Property
+bothArrowsDoNotMove = forAll someGame (\game -> (holding ["left", "right"] game).basket === game.basket)
+
+caughtIsAPoint :: Property
+caughtIsAPoint = forAll someGame (\game ->
+  let after = holding [] game {apple = Apple {x = game.basket, y = 539}}
+   in not after.over && after.score == game.score + 1)
+
+scoreNeverGoesDown :: Property
+scoreNeverGoesDown = forAll someGame (\game -> forAll someKeys (\keys -> (holding keys game).score >= game.score))
+
+goingAfterApplesGetsSome :: Int -> Property
+goingAfterApplesGetsSome seed = property (end.score >= 3 && not end.over)
+  where
+    end = tenSeconds seed
+
+spaceStartsAgain :: Property
+spaceStartsAgain = forAll someGame (\game ->
+  let again = step (1 / 60) noControls {pressed = ["space"]} game {over = True}
+   in not again.over && again.score == 0)
