@@ -10,12 +10,21 @@ import (
 
 var hog_buttons = []ebiten.MouseButton{ebiten.MouseButtonLeft, ebiten.MouseButtonRight, ebiten.MouseButtonMiddle}
 
+// Where HOG_PRESS last clicked, if it did.
+var hog_clickedAt *[2]float64
+
 func hog_mouseX() float64 {
+	if hog_clickedAt != nil {
+		return hog_clickedAt[0]
+	}
 	x, _ := ebiten.CursorPosition()
 	return float64(x)
 }
 
 func hog_mouseY() float64 {
+	if hog_clickedAt != nil {
+		return hog_clickedAt[1]
+	}
 	_, y := ebiten.CursorPosition()
 	return float64(y)
 }

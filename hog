@@ -3,6 +3,11 @@
 #
 #   hog run GAME [ARGS...]      build GAME and run it
 #   hog build GAME [-o FILE]    build GAME into FILE (GAME/GAME-name by default)
+#   hog shot GAME [-o FILE] [-at N,N...] [-press N:KEY,...] [-hold N-M:KEY,...]
+#                               what GAME draws at those updates, sixty a second,
+#                               side by side in a PNG (GAME/shot.png by default),
+#                               with no window: -at 1,60,120 -hold 1-90:right
+#                               -press 30:space,60:click@400x300
 #   hog web GAME [-o DIR]       build GAME as a web page into DIR (GAME/web by default)
 #   hog serve GAME [PORT]       build that page and serve it on localhost (8080 by default)
 #
@@ -14,10 +19,10 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 HAGO=${HAGO:-hago}
-usage() { sed -n '4,7p' "$0" | sed 's/^# *//' >&2; exit 2; }
+usage() { sed -n '4,12p' "$0" | sed 's/^# *//' >&2; exit 2; }
 [ $# -ge 2 ] || usage
 cmd=$1
-case $cmd in run | build | web | serve) ;; *) usage ;; esac
+case $cmd in run | build | shot | web | serve) ;; *) usage ;; esac
 game=$(cd "$2" && pwd)
 name=$(basename "$game")
 shift 2
@@ -84,6 +89,33 @@ case $cmd in
     (cd "$build/go" && go build -o ../game .)
     cp "$build/game" "$to"
     echo "$to" ;;
+  shot)
+    file=$game/shot.png at=60 press= hold=
+    while [ $# -ge 2 ]; do
+      case $1 in
+        -o) case $2 in /*) file=$2 ;; *) file=$PWD/$2 ;; esac ;;
+        -at) at=$2 ;;
+        -press) press=$2 ;;
+        -hold) hold=$2 ;;
+        *) usage ;;
+      esac
+      shift 2
+    done
+    (cd "$build/go" && go build -o ../game .)
+    rm -f "$file"
+    cd "$game"
+    export HOG_SCREENSHOT="$at:$file" HOG_PRESS="$press" HOG_HOLD="$hold"
+    # with no window, where there is something that has a screen of its own
+    if command -v xvfb-run >/dev/null; then
+      xvfb-run -a -s "-screen 0 1920x1080x24" "$build/game" >&2
+    elif command -v cage >/dev/null; then
+      env -u WAYLAND_DISPLAY -u DISPLAY WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 cage -- "$build/game" 2>"$build/shot.log" >&2 || true
+      grep "^error:" "$build/shot.log" >&2 || true
+    else
+      "$build/game" >&2
+    fi
+    [ -s "$file" ] || { echo "hog: $name drew nothing at $at" >&2; exit 1; }
+    echo "$file" ;;
   web)
     to=$(out "$game/web" "$@")
     web "$to"

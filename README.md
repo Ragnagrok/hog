@@ -40,6 +40,7 @@ main = do
 ```sh
 HAGO=path/to/hago ./hog run examples/pong     # build and run
 HAGO=path/to/hago ./hog build examples/pong   # build examples/pong/pong, one file with its images and sounds
+HAGO=path/to/hago ./hog shot examples/pong -at 1,60,120   # what it draws then, in examples/pong/shot.png
 HAGO=path/to/hago ./hog web examples/pong     # build a web page in examples/pong/web
 HAGO=path/to/hago ./hog serve examples/pong   # build it and serve it on localhost:8080
 ```

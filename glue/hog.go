@@ -71,6 +71,7 @@ func (g *hog_game) Update() error {
 			xs, ys, _ := strings.Cut(at, "x")
 			x, _ := strconv.ParseFloat(xs, 64)
 			y, _ := strconv.ParseFloat(ys, 64)
+			hog_clickedAt = &[2]float64{x, y}
 			g.mousepressed(x, y, 1)
 			g.mousereleased(x, y, 1)
 		} else {
@@ -100,7 +101,7 @@ func (g *hog_game) Update() error {
 		g.keyreleased(hog_keyName(k))
 	}
 	// a fixed step: Update runs TPS times a second
-	g.update(1 / float64(ebiten.TPS()))
+	g.update(hog_getDelta())
 	if hog_quitting {
 		return g.end()
 	}
@@ -127,8 +128,7 @@ func (g *hog_game) Draw(screen *ebiten.Image) {
 	if hog_failed {
 		hog_drawFailure(screen)
 	}
-	if hog_shotFrame > 0 && g.frame >= hog_shotFrame {
-		hog_saveShot(screen)
+	if n := len(hog_shots); n < len(hog_shotFrames) && g.frame >= hog_shotFrames[n] && hog_shot(screen) {
 		hog_quitting = true
 	}
 }
@@ -145,6 +145,11 @@ func hog_run(title, identity string, width, height int, load func(), update func
 	ebiten.SetWindowSize(width, height)
 	// closing the window is seen by Update, which runs quit first
 	ebiten.SetWindowClosingHandled(true)
+	if hog_shotFile != "" {
+		ebiten.SetTPS(ebiten.SyncWithFPS)
+		ebiten.SetVsyncEnabled(false)
+		ebiten.SetRunnableOnUnfocused(true)
+	}
 	g := &hog_game{width: width, height: height, update: update, draw: draw, keypressed: keypressed, keyreleased: keyreleased,
 		mousepressed: mousepressed, mousereleased: mousereleased, wheelmoved: wheelmoved, padpressed: padpressed, padreleased: padreleased,
 		quit: quit}
@@ -222,23 +227,41 @@ func hog_heldKeys() []string {
 
 // Hog.Timer ----------------------------------------------------------------------------
 
-func hog_getFPS() int       { return int(math.Round(ebiten.ActualFPS())) }
-func hog_getTime() float64  { return time.Since(hog_start).Seconds() }
-func hog_getDelta() float64 { return 1 / float64(ebiten.TPS()) }
-
-// For tests: HOG_SCREENSHOT=N:FILE saves what is drawn at update N as a
-// PNG and quits; HOG_PRESS=N:KEY,M:KEY gives keypressed those keys at
-// those updates, as if they had been pressed; N:click@XxY clicks the left
-// button at X, Y; HOG_HOLD=N-M:KEY holds the key from update N to M, for
-// Hog.Keyboard.isDown.
-var hog_shotFrame, hog_shotFile = func() (int, string) {
-	n, file, ok := strings.Cut(os.Getenv("HOG_SCREENSHOT"), ":")
-	if !ok {
-		return 0, ""
+func hog_getFPS() int { return int(math.Round(ebiten.ActualFPS())) }
+func hog_getTime() float64 {
+	if hog_shotFile != "" {
+		return float64(hog_frame) / 60
 	}
-	i, _ := strconv.Atoi(n)
-	return i, file
+	return time.Since(hog_start).Seconds()
+}
+
+// Ebitengine's updates are sixty a second.
+func hog_getDelta() float64 { return 1 / float64(ebiten.DefaultTPS) }
+
+// What hog shot asks for, with which a game is seen without being played:
+// HOG_SCREENSHOT=N,M:FILE saves what is drawn at updates N and M, side by side,
+// as a PNG, and quits; HOG_PRESS=N:KEY,M:KEY gives keypressed those keys at
+// those updates, as if they had been pressed; N:click@XxY clicks the left
+// button at X, Y, where the mouse is from then on; HOG_HOLD=N-M:KEY holds the
+// key from update N to M, for Hog.Keyboard.isDown. Time is then that of the
+// updates and not the clock's, and they go as fast as they can, so the same
+// game gives the same picture.
+var hog_shotFrames, hog_shotFile = func() ([]int, string) {
+	ns, file, ok := strings.Cut(os.Getenv("HOG_SCREENSHOT"), ":")
+	if !ok {
+		return nil, ""
+	}
+	var frames []int
+	for _, n := range strings.Split(ns, ",") {
+		if i, _ := strconv.Atoi(n); i > 0 {
+			frames = append(frames, i)
+		}
+	}
+	slices.Sort(frames)
+	return frames, file
 }()
+
+var hog_shots []*image.RGBA
 
 var hog_presses = func() map[int][]string {
 	m := map[int][]string{}
@@ -261,18 +284,62 @@ func hog_pressed(frame int, key string) bool {
 	return false
 }
 
-func hog_saveShot(screen *ebiten.Image) {
-	b := screen.Bounds()
-	img := image.NewRGBA(b)
+// hog_shot keeps what was drawn, and whether it was the last to keep.
+func hog_shot(screen *ebiten.Image) bool {
+	img := image.NewRGBA(screen.Bounds())
 	screen.ReadPixels(img.Pix)
+	hog_shots = append(hog_shots, img)
+	if len(hog_shots) < len(hog_shotFrames) {
+		return false
+	}
 	f, err := os.Create(hog_shotFile)
 	if err != nil {
 		panic(err.Error())
 	}
 	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
+	if err := png.Encode(f, hog_sheet(hog_shots)); err != nil {
 		panic(err.Error())
 	}
+	return true
+}
+
+// The pictures in rows of three at most, no wider than 1500 all together, with
+// a line between them.
+func hog_sheet(shots []*image.RGBA) image.Image {
+	if len(shots) == 1 {
+		return shots[0]
+	}
+	const gap = 8
+	w, h := shots[0].Bounds().Dx(), shots[0].Bounds().Dy()
+	columns := min(len(shots), 3)
+	by := (columns*w + 1499) / 1500 // each pixel is the mean of by x by
+	w, h = w/by, h/by
+	rows := (len(shots) + columns - 1) / columns
+	sheet := image.NewRGBA(image.Rect(0, 0, columns*(w+gap)-gap, rows*(h+gap)-gap))
+	for i := range sheet.Pix {
+		sheet.Pix[i] = 255
+	}
+	for i, shot := range shots {
+		x0, y0 := i%columns*(w+gap), i/columns*(h+gap)
+		for y := range h {
+			for x := range w {
+				var sum [4]int
+				for dy := range by {
+					for dx := range by {
+						p := shot.PixOffset(x*by+dx, y*by+dy)
+						for c := range sum {
+							sum[c] += int(shot.Pix[p+c])
+						}
+					}
+				}
+				p := sheet.PixOffset(x0+x, y0+y)
+				for c := range sum {
+					sheet.Pix[p+c] = uint8(sum[c] / (by * by))
+				}
+			}
+		}
+	}
+	return sheet
 }
 
 type hog_hold struct {

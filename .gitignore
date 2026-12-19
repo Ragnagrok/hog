@@ -6,3 +6,4 @@ examples/asteroids/asteroids
 examples/lights/lights
 examples/catch/catch
 examples/*/web/
+examples/*/shot.png

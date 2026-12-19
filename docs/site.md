@@ -119,6 +119,7 @@ $ git clone https://github.com/Ragnagrok/hog
 $ cd hog
 $ ./hog run examples/pong      # build the game and run it in a window
 $ ./hog build examples/pong    # one file, with its images and sounds inside
+$ ./hog shot examples/pong -at 1,60,120   # what it draws at those updates, in a picture
 $ ./hog web examples/pong      # a web page of the game, in examples/pong/web
 $ ./hog serve examples/pong    # that page, served on localhost:8080
 ```
