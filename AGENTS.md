@@ -8,8 +8,8 @@ draws it and its tests, is `examples/catch`: read its three files, some 130 line
 ## The commands
 
 ```sh
-hago check -i LIB GAME/Main.hgo     # types, and every error at once; LIB is Hög's lib/
-hago test -i LIB GAME               # the properties of GAME/*Test.hgo, with no window
+hago verify -i LIB GAME             # after each change: lays out, checks (every error at once) and tests; LIB is Hög's lib/
+hago api -i LIB Hog.Graphics        # what a module exports, a line for each name
 hog shot GAME -at 1,60,120 -hold 10-90:right -press 30:space,60:click@400x300 -o shot.png
 hog build GAME -o FILE              # an executable; hog web GAME -o DIR makes a page
 ```
