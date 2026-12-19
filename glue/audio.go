@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"io"
+	"math"
 	"slices"
 	"strings"
 
@@ -28,10 +29,13 @@ type hog_Source struct {
 	player  *audio.Player
 	looping bool
 	volume  float64
+	// for hog shot, which makes no sound, so that it works where nothing can:
+	// the update at which it ends
+	until int
 }
 
 func hog_newSource(path string) *hog_Source {
-	if hog_audio == nil {
+	if hog_audio == nil && hog_shotFile == "" {
 		hog_audio = audio.NewContext(hog_sampleRate)
 	}
 	b, err := hog_readAsset(path)
@@ -61,6 +65,14 @@ func hog_newSource(path string) *hog_Source {
 
 // From the start, stopping it first if it is playing.
 func hog_play(s *hog_Source) {
+	if hog_shotFile != "" {
+		// two channels of 16 bits
+		s.until = hog_frame + len(s.pcm)*60/(hog_sampleRate*4)
+		if s.looping {
+			s.until = math.MaxInt
+		}
+		return
+	}
 	if s.player != nil {
 		s.player.Close()
 	}
@@ -83,12 +95,15 @@ func hog_stopAll() {
 }
 
 func hog_stop(s *hog_Source) {
+	s.until = 0
 	if s.player != nil {
 		s.player.Pause()
 	}
 }
 
-func hog_isPlaying(s *hog_Source) bool { return s.player != nil && s.player.IsPlaying() }
+func hog_isPlaying(s *hog_Source) bool {
+	return hog_frame < s.until || s.player != nil && s.player.IsPlaying()
+}
 
 func hog_setVolume(s *hog_Source, v float64) {
 	s.volume = v
