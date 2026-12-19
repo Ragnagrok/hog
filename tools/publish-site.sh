@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Copies Hög's page and its playable examples to the website, hago.ragnagrok.com,
 # which lives in the Ragnagrok/ragnagrok-web monorepo (apps/hago-book): docs/site.md
-# becomes content/hog.md, and each example below is built for the web with
-# `hog web` into public/hog/EXAMPLE/ (index.html, game.wasm, wasm_exec.js). The
-# examples not below any more are removed from there.
+# becomes content/hog.md, docs/icon.svg public/hog.svg, and each example below is
+# built for the web with `hog web` into public/hog/EXAMPLE/ (index.html, game.wasm,
+# wasm_exec.js). The examples not below any more are removed from there.
 #
 #   HAGO=path/to/hago tools/publish-site.sh ../ragnagrok-web
 #
@@ -50,4 +50,5 @@ done
 
 mkdir -p "$app/content"
 cp "$here/docs/site.md" "$app/content/hog.md"
+cp "$here/docs/icon.svg" "$app/public/hog.svg"
 echo "copied docs/site.md to $app/content/hog.md"

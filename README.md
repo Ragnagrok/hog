@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo.svg">
+  <img src="docs/logo-light.svg" alt="" width="120">
+</picture>
+
 # Hög
 
 Games in [Hago](https://github.com/Ragnagrok/hago), the way [LÖVE](https://love2d.org) makes
