@@ -5,13 +5,15 @@
 
 # Hög
 
-Games in [Hago](https://github.com/Ragnagrok/hago), the way [LÖVE](https://love2d.org) makes
-them in Lua, on [Ebitengine](https://ebitengine.org). A game gives Hög its window and its
-callbacks, and Hög calls them: `load` once, `update` sixty times a second, `draw` on every
-frame, `keypressed` and `keyreleased` when a key goes down or up, `mousepressed` and
-`mousereleased` when a mouse button does, `wheelmoved` when the wheel turns, `gamepadpressed`
-and `gamepadreleased` when a gamepad's button goes down or up, and `quit` when the game ends, by
-`Hog.quit` or by its window being closed.
+Hög is a library for making 2D games in [Hago](https://github.com/Ragnagrok/hago), the way
+[LÖVE](https://love2d.org) makes them in Lua, on [Ebitengine](https://ebitengine.org). The same
+game runs in a window and in the browser: [some play here](https://hago.ragnagrok.com/en/hog).
+
+A game gives Hög its window and its callbacks, and Hög calls them: `load` once, `update`
+sixty times a second, `draw` on every frame, `keypressed` and `keyreleased` when a key goes
+down or up, `mousepressed` and `mousereleased` when a mouse button does, `wheelmoved` when
+the wheel turns, `gamepadpressed` and `gamepadreleased` when a gamepad's button goes down or
+up, and `quit` when the game ends, by `Hog.quit` or by its window being closed.
 
 ```haskell
 import qualified Hog
