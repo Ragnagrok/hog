@@ -1,0 +1,7 @@
+module LanternsTest (isNamed) where
+
+import Lanterns
+import Test.QuickCheck
+
+isNamed :: Property
+isNamed = title === "Lanterns"

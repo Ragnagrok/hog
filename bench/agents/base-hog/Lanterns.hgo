@@ -1,0 +1,6 @@
+-- The rules of the game.
+module Lanterns (title) where
+
+-- The window's.
+title :: String
+title = "Lanterns"

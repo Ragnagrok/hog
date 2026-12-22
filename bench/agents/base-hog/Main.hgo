@@ -1,0 +1,8 @@
+module Main where
+
+import qualified Hog.Graphics as G
+import Hog.Play
+import Lanterns (title)
+
+main :: IO ()
+main = play config {title = title} Play {start = (), update = \_ _ game -> game, view = \_ -> G.print title 10 10}
